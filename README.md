@@ -218,6 +218,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Make it the home screen
 
+**Without a computer (1.8.0 and later).** On a Google TV, open Settings › "Home button opens this
+launcher" (the welcome guide offers it too), read what it does, choose Agree, and switch on
+"TV Launcher Azure: Home button" in Android's Accessibility settings. It is an accessibility
+service (`HomeButtonService`) that acts only on the Home key and on the appearance of the TV's own
+home screen; everything else is passed on. It runs in its own process so a busy launcher can't
+delay the remote. During the screensaver it lets Home through, because that press wakes the TV.
+Holding Home
+still opens the TV's quick panel (Wi-Fi, sleep timer, settings). Settings › Return to Google TV switches it off again.
+
+**With a computer.** This switches Google's home off completely:
+
+
 Google TV boxes usually hide the "default launcher" picker. Set it over adb:
 
 ```bash
@@ -279,6 +291,9 @@ Focus the **Settings** button at the top right and press OK:
 - Mitsubishi Comfort AC: sign in once to set up units, find them on the network again, or forget them.
 - Set up from your phone…: the QR-code page for pasting links and keys from a phone.
 - Show hidden apps: unhides everything you've hidden.
+- Home button opens this launcher: on or off (only on TVs whose own home screen is switched on).
+- Welcome guide: the first-launch questions again (city, °F/°C, background, apps, Home button).
+- Privacy policy: a summary and the address of the full text.
 - Android settings: shortcut into system settings.
 - Choose default launcher: Android's launcher picker, with the computer steps Google TV needs first.
 - Return to Google TV: the way back to the TV's own home screen. If it was disabled, this opens

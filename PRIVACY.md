@@ -1,6 +1,6 @@
 # TV Launcher privacy policy
 
-_Last updated: 7 November 2026. Applies to the Android TV app "TV Launcher" (package `com.azura.tvlauncher`)._
+_Last updated: 22 December 2026. Applies to the Android TV app "TV Launcher" (package `com.azura.tvlauncher`)._
 
 ## The short version
 
@@ -53,6 +53,16 @@ Android app backup is turned off for this app, so these values are not copied to
 ## Now playing card (notification access)
 
 Android only lets an app list the device's active media sessions (what Spotify, YouTube and similar apps are playing) if that app holds the "notification access" permission. TV Launcher asks for it solely for the Now playing card: track title, artist, album art and the play, pause and skip buttons. The app never reads, stores or forwards the contents of notifications, and the permission is optional; without it the card simply stays hidden.
+
+## Home button (accessibility permission)
+
+On Google TV the remote's Home button always opens Google's own home screen. TV Launcher can open instead, if you agree in the app and then switch on its "Home button" service under Android's Accessibility settings. It is optional and off until you do both.
+
+- **What it receives.** Android passes the service each remote-control button or keyboard key you press, and a signal when the TV's own home screen appears.
+- **What it does.** If the button is Home, or that screen appears, it opens TV Launcher. If you hold Home, it opens the TV's quick panel, as usual. Every other key is passed on unchanged.
+- **What it does not do.** It does not read the screen, and it does not record, store or send any key press or anything else.
+
+Android's own warning says the app can collect text you type; Android shows it for any service that receives key presses. Turn the service off at any time in TV Launcher's Settings or in Android's Accessibility settings.
 
 ## Set up from your phone (local page)
 

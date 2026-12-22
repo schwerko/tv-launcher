@@ -37,7 +37,27 @@ class Prefs(context: Context) {
         get() = sp.getString("unsplash_key", "") ?: ""
         set(value) = sp.edit().putString("unsplash_key", value.trim()).apply()
 
-    /** True once the first-run hint pointing at Settings has been shown. */
+    /** The welcome guide's current step, or 0 when it isn't running, so it survives a restart. */
+    var guideStep: Int
+        get() = sp.getInt("guide_step", 0)
+        set(value) = sp.edit().putInt("guide_step", value).apply()
+
+    /** True once the Home button option has been offered; after that it waits in Settings. */
+    var homeOffered: Boolean
+        get() = sp.getBoolean("home_offered", false)
+        set(value) = sp.edit().putBoolean("home_offered", value).apply()
+
+    /** True while the user is in Android's settings switching the Home button service on. */
+    var homeAwaiting: Boolean
+        get() = sp.getBoolean("home_awaiting", false)
+        set(value) = sp.edit().putBoolean("home_awaiting", value).apply()
+
+    /** True from when the Home button service was seen running until the user turns it off here. */
+    var homeWanted: Boolean
+        get() = sp.getBoolean("home_wanted", false)
+        set(value) = sp.edit().putBoolean("home_wanted", value).apply()
+
+    /** True once the first launch is over (named after the hint that versions up to 1.7 showed). */
     var hintShown: Boolean
         get() = sp.getBoolean("hint_shown", false)
         set(value) = sp.edit().putBoolean("hint_shown", value).apply()

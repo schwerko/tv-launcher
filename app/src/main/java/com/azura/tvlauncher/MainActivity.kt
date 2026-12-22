@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -40,6 +41,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -264,21 +266,22 @@ class MainActivity : Activity() {
         }
 
         loadApps()
-        showFirstRunHint()
+        startUp()
     }
 
-    /** Once, when nothing is configured yet: say where the optional features are set up. */
-    private fun showFirstRunHint() {
-        if (prefs.hintShown) return
+    /** The welcome guide on the first launch, or picked up again where it was left. */
+    private fun startUp() {
         val configured = prefs.icsUrl.isNotBlank() || prefs.geminiApiKey.isNotBlank() ||
             prefs.claudeApiKey.isNotBlank() || prefs.cieloApiKey.isNotBlank() || prefs.city.isNotBlank()
+        val firstLaunch = !prefs.hintShown && !configured
         prefs.hintShown = true
-        if (configured) return
-        dialog().setTitle(R.string.hint_title)
-            .setMessage(getString(R.string.hint_body, WeatherService.defaultCity()))
-            .setPositiveButton(R.string.hint_open_settings) { _, _ -> showSettings() }
-            .setNegativeButton(R.string.hint_later, null)
-            .show()
+        when {
+            prefs.homeAwaiting -> Unit   // back from Android's settings: onResume carries on
+            prefs.guideStep > 0 -> showGuide(prefs.guideStep)
+            firstLaunch -> showGuide(GUIDE_WELCOME)
+            // People who already used the app before this option existed hear about it once.
+            !prefs.homeOffered && homeButtonUseful() && !HomeButton.isRunning(this) -> showHomeButtonOffer()
+        }
     }
 
     override fun onResume() {
@@ -293,6 +296,9 @@ class MainActivity : Activity() {
         handler.removeCallbacks(haTick)
         handler.post(haTick)
         startMediaWatch()
+        if (prefs.homeAwaiting) homeButtonSettingsDone()
+        handler.removeCallbacks(homeButtonCheck)
+        handler.postDelayed(homeButtonCheck, HOME_CHECK_MS)
     }
 
     override fun onPause() {
@@ -305,6 +311,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(acResync)
         handler.removeCallbacks(haTick)
         handler.removeCallbacks(haResync)
+        handler.removeCallbacks(homeButtonCheck)
         // The setup page lives only while its screen is open; leaving the launcher closes both.
         setupDialog?.dismiss()
         setupServer?.stop()
@@ -503,10 +510,24 @@ class MainActivity : Activity() {
             },
             getString(R.string.setting_phone_setup) to { showPhoneSetup() },
             getString(R.string.setting_android) to { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }; Unit },
+        ) + listOfNotNull<Pair<String, () -> Unit>>(
+            if (homeButtonUseful() || HomeButton.isRunning(this)) {
+                val on = HomeButton.isRunning(this)
+                getString(R.string.setting_home_button, getString(if (on) R.string.home_button_on else R.string.home_button_off)) to {
+                    if (on) confirmHomeButtonOff() else showHomeButtonOffer()
+                }
+            } else null,
             getString(R.string.setting_default_home) to { chooseDefaultHome() },
-        ) + listOfNotNull<Pair<String, () -> Unit>>(stockHome()?.let { stock ->
-            getString(R.string.setting_stock_home, stock.loadLabel(packageManager)) to { showStockHomeHelp(stock) }
-        })
+            stockHome()?.let { stock ->
+                getString(R.string.setting_stock_home, stock.loadLabel(packageManager)) to { showStockHomeHelp(stock) }
+            },
+            getString(R.string.setting_guide) to { showGuide(GUIDE_WELCOME) },
+            getString(R.string.setting_privacy) to {
+                dialog().setTitle(R.string.setting_privacy).setMessage(R.string.privacy_body)
+                    .setPositiveButton(android.R.string.ok, null).show()
+                Unit
+            },
+        )
         dialog().setTitle(R.string.settings)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
@@ -525,13 +546,18 @@ class MainActivity : Activity() {
         if (stock == null || !stock.enabled) { openPicker(); return }
         dialog().setTitle(R.string.setting_default_home)
             .setMessage(getString(R.string.make_default_body, stock.loadLabel(packageManager), stock.packageName))
+            .apply {
+                if (homeButtonUseful() && !HomeButton.isRunning(this@MainActivity)) {
+                    setNeutralButton(R.string.make_default_no_computer) { _, _ -> showHomeButtonOffer() }
+                }
+            }
             .setPositiveButton(R.string.make_default_picker) { _, _ -> openPicker() }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     /** The home screen the TV came with (Google TV, or Android TV on older boxes), switched off or not. */
-    private fun stockHome(): ApplicationInfo? = STOCK_HOMES.firstNotNullOfOrNull {
+    private fun stockHome(): ApplicationInfo? = HomeButton.STOCK_HOMES.firstNotNullOfOrNull {
         runCatching { packageManager.getApplicationInfo(it, 0) }.getOrNull()
     }
 
@@ -544,12 +570,16 @@ class MainActivity : Activity() {
         val b = dialog().setTitle(getString(R.string.setting_stock_home, label))
             .setNegativeButton(android.R.string.cancel, null)
         if (stock.enabled) {
-            b.setMessage(getString(R.string.stock_home_on, label))
+            val hooked = HomeButton.isRunning(this)
+            b.setMessage(getString(if (hooked) R.string.stock_home_hooked else R.string.stock_home_on, label))
                 .setPositiveButton(R.string.stock_home_open) { _, _ ->
                     val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(stock.packageName)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { startActivity(home) }
-                        .onFailure { Toast.makeText(this, getString(R.string.cannot_open, label), Toast.LENGTH_SHORT).show() }
+                    // The Home button service would bring this launcher straight back, so it goes first.
+                    turnHomeButtonOff {
+                        runCatching { startActivity(home) }
+                            .onFailure { Toast.makeText(this, getString(R.string.cannot_open, label), Toast.LENGTH_SHORT).show() }
+                    }
                 }
         } else {
             b.setMessage(getString(R.string.stock_home_off, label))
@@ -562,22 +592,184 @@ class MainActivity : Activity() {
         b.show()
     }
 
-    /** Checklist of every installed app; unticked ones are hidden from the grid. */
-    private fun showAppChooser() {
-        val apps = allApps
-        if (apps.isEmpty()) return
-        val hidden = prefs.hidden.toMutableSet()
-        val checked = BooleanArray(apps.size) { apps[it].packageName !in hidden }
-        dialog().setTitle(R.string.choose_apps_title)
-            .setMultiChoiceItems(apps.map { it.label }.toTypedArray(), checked) { _, which, isChecked ->
-                if (isChecked) hidden.remove(apps[which].packageName) else hidden.add(apps[which].packageName)
+    // ---- Home button (HomeButtonService) ----------------------------------------------------
+
+    /** Only on a TV where Home goes to the TV's own home screen: elsewhere it already works or can't be caught. */
+    private fun homeButtonUseful(): Boolean {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || stockHome()?.enabled != true) return false
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName != packageName
+    }
+
+    /**
+     * Says what the accessibility permission is used for and asks for a clear yes, as Google Play
+     * requires, before Android's own screen. Leaving with Back or "Not now" changes nothing.
+     */
+    private fun showHomeButtonOffer() {
+        prefs.homeOffered = true
+        homeButtonDisclosure(dialog()).setNegativeButton(R.string.home_button_not_now, null).show()
+    }
+
+    private fun homeButtonDisclosure(b: AlertDialog.Builder): AlertDialog.Builder =
+        b.setTitle(R.string.home_button_title).setIcon(R.mipmap.ic_launcher)
+            .setMessage(R.string.home_button_disclosure)
+            .setPositiveButton(R.string.home_button_agree) { _, _ -> showHomeButtonSteps(R.string.home_button_steps_title) }
+
+    private fun showHomeButtonSteps(title: Int) {
+        dialog().setTitle(title)
+            .setMessage(getString(R.string.home_button_steps, getString(R.string.home_button_service)))
+            .setPositiveButton(R.string.media_access_open) { _, _ ->
+                prefs.homeAwaiting = true
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.onFailure {
+                    prefs.homeAwaiting = false
+                    Toast.makeText(this, R.string.home_button_no_settings, Toast.LENGTH_LONG).show()
+                    resumeGuide()
+                }
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                prefs.hidden = hidden
-                applyFilter()
+            .setNegativeButton(R.string.home_button_not_now) { _, _ -> resumeGuide() }
+            .setOnCancelListener { resumeGuide() }
+            .show()
+    }
+
+    /** Back from Android's settings: say whether it worked, then carry on with the guide if it was running. */
+    private fun homeButtonSettingsDone() {
+        prefs.homeAwaiting = false
+        if (!HomeButton.isRunning(this)) { showHomeButtonSteps(R.string.home_button_still_off); return }
+        prefs.homeWanted = true
+        if (prefs.guideStep > 0) { Toast.makeText(this, R.string.home_button_works, Toast.LENGTH_LONG).show(); resumeGuide(); return }
+        dialog().setTitle(R.string.home_button_title_on).setMessage(R.string.home_button_works)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    /** Waits a little after opening: after a restart or an update Android needs a moment to start the service. */
+    private val homeButtonCheck = Runnable {
+        if (HomeButton.isRunning(this)) prefs.homeWanted = true
+        else if (prefs.homeWanted) {
+            prefs.homeWanted = false   // ask once each time it goes missing
+            if (homeButtonUseful()) dialog().setTitle(R.string.home_button_lost_title).setMessage(R.string.home_button_lost)
+                .setPositiveButton(R.string.home_button_turn_on) { _, _ -> showHomeButtonOffer() }
+                .setNegativeButton(R.string.home_button_leave_off, null)
+                .show()
+        }
+    }
+
+    private fun confirmHomeButtonOff() {
+        dialog().setTitle(R.string.home_button_off_title).setMessage(R.string.home_button_off_body)
+            .setPositiveButton(R.string.home_button_turn_off) { _, _ ->
+                turnHomeButtonOff { Toast.makeText(this, R.string.home_button_is_off, Toast.LENGTH_SHORT).show() }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** Runs [then] once the service has stopped (at once when it wasn't running). */
+    private fun turnHomeButtonOff(then: () -> Unit) {
+        prefs.homeWanted = false
+        if (!HomeButton.isRunning(this)) { then(); return }
+        HomeButton.turnOff(this)
+        scope.launch {
+            repeat(20) { if (HomeButton.isRunning(this@MainActivity)) delay(HOME_OFF_POLL_MS) }
+            if (HomeButton.isRunning(this@MainActivity)) {
+                Toast.makeText(this@MainActivity, R.string.home_button_stuck, Toast.LENGTH_LONG).show()
+            } else then()
+        }
+    }
+
+    // ---- welcome guide --------------------------------------------------------------------
+
+    private fun resumeGuide() {
+        if (prefs.guideStep > 0) showGuide(GUIDE_DONE)
+    }
+
+    /** One short question per screen; each can be skipped, and Back returns to the one before. */
+    private fun showGuide(step: Int) {
+        val withHome = homeButtonUseful() && !HomeButton.isRunning(this)
+        if (step == GUIDE_APPS && allApps.isEmpty() || step == GUIDE_HOME && !withHome) { showGuide(step + 1); return }
+        prefs.guideStep = step
+        val next = { showGuide(step + 1) }
+        val b = dialog().setOnCancelListener {
+            when (step) {
+                GUIDE_WELCOME, GUIDE_DONE -> prefs.guideStep = 0
+                else -> showGuide(step - 1)
+            }
+        }
+        val questions = if (withHome) 5 else 4
+        fun title(text: Int) = getString(R.string.guide_step, step - GUIDE_WELCOME, questions, getString(text))
+        when (step) {
+            GUIDE_WELCOME -> b.setTitle(R.string.guide_welcome).setMessage(R.string.guide_welcome_body)
+                .setPositiveButton(R.string.guide_start) { _, _ -> next() }
+                .setNegativeButton(R.string.home_button_not_now) { _, _ -> prefs.guideStep = 0 }
+            GUIDE_CITY -> {
+                val input = lineInput(prefs.city, getString(R.string.city_hint))
+                b.setTitle(title(R.string.guide_city))
+                    .setMessage(getString(R.string.guide_city_body, WeatherService.defaultCity()))
+                    .setView(padded(input))
+                    .setPositiveButton(R.string.guide_next) { _, _ ->
+                        val city = input.text.toString().trim()
+                        if (city != prefs.city) { prefs.city = city; refreshWidgets(force = true) }
+                        next()
+                    }
+                    .setNegativeButton(R.string.guide_skip) { _, _ -> next() }
+            }
+            GUIDE_UNIT -> b.setTitle(title(R.string.guide_unit))
+                .setSingleChoiceItems(arrayOf("°F", "°C"), if (prefs.fahrenheit) 0 else 1) { d, which ->
+                    d.dismiss()
+                    if (prefs.fahrenheit != (which == 0)) { prefs.fahrenheit = which == 0; refreshWidgets(force = true) }
+                    next()
+                }
+                .setNegativeButton(R.string.guide_skip) { _, _ -> next() }
+            GUIDE_BACKGROUND -> {
+                val sources = listOf(WallpaperService.COMMONS, WallpaperService.NONE)
+                b.setTitle(title(R.string.setting_background_title))
+                    .setSingleChoiceItems(arrayOf(getString(R.string.background_commons), getString(R.string.background_none)),
+                        sources.indexOf(prefs.wallpaper)) { d, which ->
+                        d.dismiss()
+                        if (prefs.wallpaper != sources[which]) { prefs.wallpaper = sources[which]; refreshWallpaper(force = true) }
+                        next()
+                    }
+                    .setNegativeButton(R.string.guide_skip) { _, _ -> next() }
+            }
+            GUIDE_APPS -> b.setTitle(title(R.string.choose_apps_title))
+                .setItems(arrayOf(getString(R.string.guide_apps_keep), getString(R.string.guide_apps_choose))) { _, which ->
+                    if (which == 0) next()
+                    else appChecklist(dialog(), R.string.guide_next, next).setTitle(R.string.choose_apps_title)
+                        .setOnCancelListener { showGuide(step) }
+                        .show()
+                }
+            GUIDE_HOME -> {
+                prefs.homeOffered = true
+                homeButtonDisclosure(b).setTitle(title(R.string.home_button_title))
+                    .setNegativeButton(R.string.home_button_not_now) { _, _ -> next() }
+            }
+            else -> {
+                prefs.guideStep = 0
+                b.setTitle(R.string.guide_done).setMessage(R.string.guide_done_body)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setNeutralButton(R.string.setting_phone_setup) { _, _ -> showPhoneSetup() }
+            }
+        }
+        b.show()
+    }
+
+    /** Checklist of every installed app; unticked ones are hidden from the grid. */
+    private fun showAppChooser() {
+        if (allApps.isEmpty()) return
+        // No Cancel button: moving down out of the list lands on it, and the ticks would be lost. Back cancels.
+        appChecklist(dialog(), android.R.string.ok) {}.setTitle(R.string.choose_apps_title).show()
+    }
+
+    private fun appChecklist(b: AlertDialog.Builder, saveLabel: Int, saved: () -> Unit): AlertDialog.Builder {
+        val apps = allApps
+        val hidden = prefs.hidden.toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].packageName !in hidden }
+        return b.setMultiChoiceItems(apps.map { it.label }.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) hidden.remove(apps[which].packageName) else hidden.add(apps[which].packageName)
+            }
+            .setPositiveButton(saveLabel) { _, _ ->
+                prefs.hidden = hidden
+                applyFilter()
+                saved()
+            }
     }
 
     private fun showBackgroundChooser() {
@@ -612,23 +804,28 @@ class MainActivity : Activity() {
     }
 
     private fun promptText(title: String, current: String, hint: String, onDone: (String) -> Unit) {
-        val input = EditText(this).apply {
-            setText(current)
-            setHint(hint)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setSelection(text.length)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val wrapper = FrameLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input)
-        }
-        dialog().setTitle(title).setView(wrapper)
+        val input = lineInput(current, hint)
+        dialog().setTitle(title).setView(padded(input))
             .setPositiveButton(android.R.string.ok) { _, _ -> onDone(input.text.toString()) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
         input.requestFocus()
+    }
+
+    private fun lineInput(current: String, hint: String) = EditText(this).apply {
+        setText(current)
+        setHint(hint)
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        setSelection(text.length)
+    }
+
+    private fun padded(input: View): View {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        return FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
     }
 
     private fun dialog() = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -1989,7 +2186,15 @@ class MainActivity : Activity() {
         const val WALLPAPER_RETRY_MS = 3 * 60_000L
         const val CROSSFADE_MS = 1500
         const val SETUP_PORT = 8765
-        val STOCK_HOMES = listOf("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher")
+        const val HOME_CHECK_MS = 10_000L
+        const val HOME_OFF_POLL_MS = 100L
+        const val GUIDE_WELCOME = 1
+        const val GUIDE_CITY = 2
+        const val GUIDE_UNIT = 3
+        const val GUIDE_BACKGROUND = 4
+        const val GUIDE_APPS = 5
+        const val GUIDE_HOME = 6
+        const val GUIDE_DONE = 7
         const val THEME_PHOTO = "photo"
         const val THEME_DARK = "dark"
     }

@@ -39,9 +39,14 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > Weather, photos and the launcher itself need no account. The assistant, Unsplash and Cielo features use API keys you create with those services and paste in from your phone. Keys stay on the TV. The developer runs no server and collects nothing. See the privacy policy for exactly which service receives what.
 >
 > MAKING IT YOUR HOME SCREEN
-> Google TV has no "choose launcher" setting, so making TV Launcher the home screen takes a one-time step from a computer with adb (Android's debugging tool). The instructions are in the app's Settings under "Choose default launcher" and on the support page. Until you do that, TV Launcher works as a normal app you open from the Google TV home. Changed your mind? Settings › "Return to Google TV" takes you back, no computer needed.
+> No computer needed. The welcome guide helps you switch on the Home button option, and Home then opens TV Launcher. It uses Android's AccessibilityService API for this one purpose: noticing the Home button and the TV's own home screen. It does not read the screen, and no key press is stored or sent. The option is off until you agree to it, and without it TV Launcher works as a normal app. If you prefer, it can also be set up from a computer with adb. Changed your mind? Settings › "Return to Google TV" takes you back.
 >
 > Made for Android TV and Google TV (Android 8.0 or later) and the remote's D-pad. It also installs on phones and tablets, where it works as a simple kiosk-style front screen.
+
+**Release notes, 1.8.0** (500 max):
+
+> • New: the Home button can open this launcher on Google TV, no computer needed (optional, in Settings)
+> • New: a short welcome guide for weather, background, apps and the Home button
 
 **Release notes, 1.7.0** (500 max):
 
@@ -80,6 +85,11 @@ No, the app contains no ads.
 - `REQUEST_DELETE_PACKAGES`, `INTERNET`, `ACCESS_NETWORK_STATE` – normal permissions, nothing to declare.
 - **Notification access** (`BIND_NOTIFICATION_LISTENER_SERVICE` on `MediaListener`) – not a form in the console, but reviewers check that the use is explained in the app and the policy. Wording: *used only to list active media sessions for the Now playing card; notification contents are never read, stored or transmitted; the feature is optional.*
 
+- **AccessibilityService** (`HomeButtonService`, from 1.8.0) – needs the *Accessibility* declaration under App content **before** a release with it can go out. Launchers are not accessibility tools, so `isAccessibilityTool` is `false`. Policy: https://support.google.com/googleplay/android-developer/answer/10964491
+  - Why is the API needed: **App functionality**. *Google TV sends the Home button to its own home screen even when the user has chosen another launcher. With the user's consent, the service detects the Home key and opens this launcher. One fixed rule, no other use.*
+  - Personal or sensitive data collected or shared through it: **No**. *Key presses are checked in memory for the Home key and passed on; nothing is stored or transmitted. The service cannot read window content.*
+  - Video link (YouTube preferred), showing in order: opening the app; the guide up to the full disclosure; Agree and switching the service on; "Not now", and reopening the disclosure from Settings › Home button opens this launcher; then Home pressed in another app opening the launcher.
+
 ### Data safety form
 
 Everything below is sent to third-party services the user has chosen; nothing goes to the developer. Play counts data as "collected" when it leaves the device, so answer:
@@ -116,6 +126,8 @@ Category "Utility, Productivity, Communication, or Other". Answer no to the viol
 Opt in under **Release › Advanced settings › Form factors › Android TV** and upload the TV banner and 16:9 screenshots. Play's TV review checks: a Leanback launcher entry (present), a 320×180 banner (`res/drawable/banner.xml`), no touchscreen requirement (declared), everything reachable with the D-pad (it is).
 
 ## Make it the home screen (support text for the listing)
+
+From 1.8.0: Settings › "Home button opens this launcher" in the app, no computer needed. The computer method below remains as a backup.
 
 Google TV has no launcher picker, so this is done once from a computer. Users need USB/network debugging on (Settings → System → About → press "Android TV OS build" seven times, then Settings → System → Developer options → USB debugging / Network debugging ON) and adb installed (Android Studio, or the "SDK Platform Tools" download).
 
