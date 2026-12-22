@@ -17,8 +17,10 @@ import java.security.SecureRandom
  * "Set up from your phone": a tiny HTTP server that runs only while the matching dialog is open
  * on the TV, listens only on the TV's own LAN address, and serves one HTML form for the long
  * values (calendar links, API keys, Home Assistant token, …) that are painful to type with a
- * remote. Every save must carry the four-digit code shown on the TV; five wrong codes close the
- * server. Nothing is sent anywhere but between the phone and the TV.
+ * remote. The page first asks for the four-digit code shown on the TV and shows nothing else: the
+ * form is pre-filled with what is already set, and a private calendar link is as good as a
+ * password. Every save carries the code too; five wrong codes close the server. Nothing is sent
+ * anywhere but between the phone and the TV.
  */
 class SetupServer(
     private val port: Int,
@@ -85,7 +87,7 @@ class SetupServer(
         }
         val out = client.getOutputStream()
         when {
-            method == "GET" && path == "/" -> respond(out, 200, "text/html; charset=utf-8", page(null))
+            method == "GET" && path == "/" -> respond(out, 200, "text/html; charset=utf-8", codePage(null))
             method == "POST" && path == "/" -> {
                 if (contentLength > 200_000) { respond(out, 413, "text/plain", "Too large"); return }
                 val buf = CharArray(contentLength)
@@ -100,10 +102,11 @@ class SetupServer(
                 val fields = parseForm(body)
                 if (fields["code"] != code) {
                     failures++
-                    if (failures >= MAX_FAILURES) { respond(out, 403, "text/html; charset=utf-8", page("Too many wrong codes. Close and reopen the screen on the TV.")); stop(); return }
-                    respond(out, 403, "text/html; charset=utf-8", page("Wrong code. Look at the TV screen and try again.")); return
+                    if (failures >= MAX_FAILURES) { respond(out, 403, "text/html; charset=utf-8", codePage("Too many wrong codes. Close and reopen the screen on the TV.")); stop(); return }
+                    respond(out, 403, "text/html; charset=utf-8", codePage("Wrong code. Look at the TV screen and try again.")); return
                 }
-                val values = fields.filterKeys { it != "code" }.filter { (k, v) -> k !in SECRETS || v.isNotBlank() }
+                if ("save" !in fields) { respond(out, 200, "text/html; charset=utf-8", formPage()); return }
+                val values = fields.filterKeys { it != "code" && it != "save" }.filter { (k, v) -> k !in SECRETS || v.isNotBlank() }
                 onSave(values)
                 respond(out, 200, "text/html; charset=utf-8", saved())
             }
@@ -143,13 +146,20 @@ class SetupServer(
         return "<label>$label$input</label>"
     }
 
-    private fun page(error: String?): String {
+    private fun codePage(error: String?): String {
+        val message = if (error == null) "" else "<p class=\"err\">${esc(error)}</p>"
+        return HEAD + "<h1>TV Launcher setup</h1><p class=\"sub\">Enter the code shown on the TV to continue.</p>" + message +
+            "<form method=\"post\" action=\"/\"><label>Code shown on the TV<input name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]*\" maxlength=\"4\" placeholder=\"4 digits\" autocomplete=\"off\" autofocus required></label>" +
+            "<button type=\"submit\">Continue</button></form></main></body></html>"
+    }
+
+    /** Only ever sent in answer to the right code. */
+    private fun formPage(): String {
         val values = current()
         val set = secretsSet()
         val sb = StringBuilder()
         sb.append(HEAD).append("<h1>TV Launcher setup</h1><p class=\"sub\">Paste the long bits here instead of typing them with the remote. Only the fields you fill in change; blank ones stay as they are. Everything goes straight to the TV over your home network.</p>")
-        if (error != null) sb.append("<p class=\"err\">").append(esc(error)).append("</p>")
-        sb.append("<form method=\"post\" action=\"/\">")
+        sb.append("<form method=\"post\" action=\"/\"><input type=\"hidden\" name=\"code\" value=\"$code\"><input type=\"hidden\" name=\"save\" value=\"1\">")
         sb.append("<h2>Basics</h2>")
         sb.append(field("city", "Weather city", "e.g. Denver or Paris", values, set))
         sb.append(field("ics", "Calendar feeds (ICS links, one per line)", "https://calendar.google.com/calendar/ical/…/basic.ics", values, set, multiline = true))
@@ -167,14 +177,13 @@ class SetupServer(
         sb.append("<h2>Home Assistant</h2>")
         sb.append(field("ha_url", "Server address", "http://homeassistant.local:8123", values, set))
         sb.append(field("ha_token", "Long-lived access token (your profile › Security)", "eyJ…", values, set))
-        sb.append("<h2>Confirm</h2>")
-        sb.append("<label>Code shown on the TV<input name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]*\" maxlength=\"4\" placeholder=\"4 digits\" autocomplete=\"off\" required></label>")
         sb.append("<button type=\"submit\">Save to TV</button></form></main></body></html>")
         return sb.toString()
     }
 
     private fun saved(): String =
-        HEAD + "<h1>Saved to the TV</h1><p class=\"sub\">The home screen is updating. You can close this page, or <a href=\"/\">go back</a> to change something else.</p></main></body></html>"
+        HEAD + "<h1>Saved to the TV</h1><p class=\"sub\">The home screen is updating. You can close this page.</p>" +
+            "<form method=\"post\" action=\"/\"><input type=\"hidden\" name=\"code\" value=\"$code\"><button type=\"submit\">Change something else</button></form></main></body></html>"
 
     private fun lanAddress(): InetAddress? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()

@@ -1,6 +1,7 @@
 package com.azura.tvlauncher
 
 import android.content.Context
+import androidx.core.text.util.LocalePreferences
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -18,8 +19,9 @@ class Prefs(context: Context) {
         get() = sp.getString("city", "") ?: ""
         set(value) = sp.edit().putString("city", value.trim()).apply()
 
+    /** Until the user picks one, whatever the box's region (or its regional preference) uses. */
     var fahrenheit: Boolean
-        get() = sp.getBoolean("fahrenheit", false)
+        get() = sp.getBoolean("fahrenheit", LocalePreferences.getTemperatureUnit() == LocalePreferences.TemperatureUnit.FAHRENHEIT)
         set(value) = sp.edit().putBoolean("fahrenheit", value).apply()
 
     /** Background: WallpaperService.NONE / COMMONS / UNSPLASH, or image URLs. */

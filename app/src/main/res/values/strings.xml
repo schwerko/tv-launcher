@@ -83,6 +83,14 @@
     <string name="claude_prompt">Anthropic API key (console.anthropic.com › API keys)</string>
     <string name="setting_android">Android settings</string>
     <string name="setting_default_home">Choose default launcher</string>
+    <string name="make_default_picker">Open launcher picker</string>
+    <string name="make_default_body">On some TVs the launcher picker is enough. On Google TV, %1$s keeps the Home button until it is switched off once from a computer with adb (turn on Developer options › USB or wireless debugging first):\n\nadb shell pm disable-user --user 0 %2$s\nadb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith\n\nThen press Home. To undo it, use Settings › Return to %1$s here.</string>
+    <string name="setting_stock_home">Return to %1$s</string>
+    <string name="stock_home_on">%1$s is still on this TV. Open it now, or make it the default again with Settings › Choose default launcher. This launcher stays installed as an ordinary app.</string>
+    <string name="stock_home_off">%1$s is switched off on this TV. Open its page, choose Enable, then press Home on the remote. This launcher stays installed as an ordinary app.\n\nSwitching %1$s off again later needs a computer, the same way as the first time.</string>
+    <string name="stock_home_open">Open it</string>
+    <string name="stock_home_open_page">Open its page</string>
+    <string name="until_time">Until %1$s</string>
     <string name="city_prompt">Weather location</string>
     <string name="city_hint">City name, e.g. Denver or Paris</string>
     <string name="city_default">%1$s (from the box\'s time zone)</string>
@@ -91,7 +99,7 @@
     <string name="hint_open_settings">Open Settings</string>
     <string name="hint_later">Later</string>
     <string name="ics_prompt">Calendar ICS feed URLs (separate several with spaces)</string>
-    <string name="no_home_settings">This device has no launcher picker. Use adb: cmd package set-home-activity com.azura.tvlauncher/.MainActivity</string>
+    <string name="no_home_settings">This TV has no launcher picker. From a computer with adb: cmd package set-home-activity com.azura.tvlauncher/.MainActivity</string>
     <string name="weather_unavailable">Weather unavailable</string>
     <string name="agenda_error">Couldn\'t load calendar</string>
     <string name="agenda_empty">Nothing in the next 7 days</string>
@@ -140,7 +148,7 @@
     <string name="ha_help">A Home Assistant row shows lights, switches, scenes and sensors from your own server on the home screen. Enter the server address and a long-lived access token, then choose what to show.</string>
     <string name="setting_phone_setup">Set up from your phone…</string>
     <string name="phone_setup_title">Set up from your phone</string>
-    <string name="phone_setup_text">Scan the code with your phone, or type the address into its browser. A page opens where you can paste calendar links, API keys and the rest. Enter the 4-digit code on that page to save.</string>
+    <string name="phone_setup_text">Scan the code with your phone, or type the address into its browser. Enter the 4-digit code there, then paste calendar links, API keys and the rest.</string>
     <string name="phone_setup_address">%1$s</string>
     <string name="phone_setup_code">Code: %1$s</string>
     <string name="phone_setup_waiting">Waiting for your phone… the page works only while this screen is open.</string>

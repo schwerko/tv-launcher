@@ -56,7 +56,7 @@ Android only lets an app list the device's active media sessions (what Spotify, 
 
 ## Set up from your phone (local page)
 
-Settings › "Set up from your phone…" starts a small web page served by the app itself, at the TV's own address on your home network (for example `http://192.168.1.50:8765/`), so links and keys can be pasted from a phone instead of typed with the remote. It runs only while that screen is open on the TV, accepts connections only from your local network, needs the 4-digit code shown on the TV to save anything, and never displays keys already stored. Values travel directly from the phone to the TV over your own network; no internet service is involved. The developer cannot reach the page.
+Settings › "Set up from your phone…" starts a small web page served by the app itself, at the TV's own address on your home network (for example `http://192.168.1.50:8765/`), so links and keys can be pasted from a phone instead of typed with the remote. It runs only while that screen is open on the TV, accepts connections only from your local network, needs the 4-digit code shown on the TV to show or save anything, and never displays keys already stored (after the code, it does show your other current settings, such as calendar links, so you can edit them). Values travel directly from the phone to the TV over your own network; no internet service is involved. The developer cannot reach the page.
 
 ## Installed apps
 

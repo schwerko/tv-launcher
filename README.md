@@ -18,8 +18,9 @@ recommendations, no accounts.
 - Calendar: paste one or more private ICS feed URLs, separated by spaces (Google Calendar:
   Settings → the calendar → "Secret address in iCal format", one per calendar; Outlook:
   Settings → Calendar → Shared calendars → Publish → ICS link). Shows one card per event for the
-  coming 7 days in a row that scrolls sideways, merged across all feeds, including simple
-  recurring ones; press a card for the time span, location and description. Outlook's Windows time-zone names are translated.
+  coming 7 days in a row that scrolls sideways, merged across all feeds (a meeting that is in
+  several of them shows once), with recurring events and their moved or cancelled dates handled;
+  events stay until they end. Press a card for the time span, location and description. Outlook's Windows time-zone names are translated.
 - Background slideshow, cross-fading every 10 minutes, from one of three sources chosen under
   Settings › Background: Wikimedia Commons' pictures of the day (free licences, no key; the
   last three months' landscape-format photos), Unsplash (paste an access key from
@@ -117,7 +118,8 @@ recommendations, no accounts.
   and the Home Assistant address and token. Fields left blank keep their current value; keys
   are never shown on the page. The page is served by the launcher itself, only on the TV's own
   LAN address, only while that screen is open, and saving needs the code (five wrong codes
-  close it). Nothing goes through the internet.
+  close it). The page asks for the code before it shows anything, because the form is pre-filled
+  with your current calendar links. Nothing goes through the internet.
 - Refreshes automatically when apps are installed or removed.
 - Themes (Settings › Theme): "Photo", the original look with background photos in colour, glass
   cards and a blue accent; and "Dark", the same background photos in black and white (plain black
@@ -247,7 +249,7 @@ only the first package disabled, Home lands on a blank recovery screen. Shell ca
 that one component on its own, so the whole setup package has to go. It is only used during
 first-time setup and a factory reset re-enables everything.
 
-Undo at any time with:
+Undo at any time from the TV with Settings › Return to Google TV, or with:
 
 ```bash
 adb shell pm enable com.google.android.apps.tv.launcherx
@@ -262,7 +264,7 @@ gone; Play Store, Assistant, casting and all apps keep working.
 Focus the **Settings** button at the top right and press OK:
 
 - Weather location: a city name, or blank for the city of the box's time zone.
-- Temperature unit: toggles °C / °F.
+- Temperature unit: toggles °C / °F (starts with the one your region uses).
 - Calendar feed: paste your ICS URL (typing on a TV is slow: use "Set up from your phone…"
   below, the remote app's keyboard, or `adb shell input text '...'` while the field is focused).
 - News (opens in YouTube): tick well-known sources or paste RSS/Atom URLs or YouTube channel links.
@@ -277,7 +279,10 @@ Focus the **Settings** button at the top right and press OK:
 - Mitsubishi Comfort AC: sign in once to set up units, find them on the network again, or forget them.
 - Set up from your phone…: the QR-code page for pasting links and keys from a phone.
 - Show hidden apps: unhides everything you've hidden.
-- Android settings / Choose default launcher: shortcuts into system settings.
+- Android settings: shortcut into system settings.
+- Choose default launcher: Android's launcher picker, with the computer steps Google TV needs first.
+- Return to Google TV: the way back to the TV's own home screen. If it was disabled, this opens
+  its system page; choose Enable there, then press Home. No computer needed.
 
 ## Licence
 

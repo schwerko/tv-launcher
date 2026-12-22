@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ComponentName
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -74,7 +75,10 @@ class MainActivity : Activity() {
 
     private var allApps: List<AppInfo> = emptyList()
     private var lastWeatherAt = 0L
+    private var weatherShown = false
     private var lastAgendaAt = 0L
+    private var agendaEvents: List<CalendarService.Event>? = null
+    private var agendaDay: LocalDate? = null
     private var lastNewsAt = 0L
     private var lastTonightAt = 0L
     private var tonightBusy = false
@@ -158,6 +162,14 @@ class MainActivity : Activity() {
         override fun run() {
             updateClock()
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    /** Keeps weather, calendar, news and Tonight current while the home screen stays open. */
+    private val widgetTick = object : Runnable {
+        override fun run() {
+            refreshWidgets(force = false, background = true)
+            handler.postDelayed(this, WIDGET_TICK_MS)
         }
     }
 
@@ -273,6 +285,8 @@ class MainActivity : Activity() {
         super.onResume()
         handler.post(tick)
         refreshWidgets(force = false)
+        handler.removeCallbacks(widgetTick)
+        handler.postDelayed(widgetTick, WIDGET_TICK_MS)
         refreshWallpaper(force = false)
         handler.removeCallbacks(acTick)
         handler.post(acTick)
@@ -284,6 +298,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(widgetTick)
         handler.removeCallbacks(slide)
         handler.removeCallbacks(wallpaperRetry)
         handler.removeCallbacks(acTick)
@@ -405,7 +420,7 @@ class MainActivity : Activity() {
             WallpaperService.UNSPLASH -> getString(R.string.background_unsplash)
             else -> getString(R.string.background_custom)
         }
-        val items: List<Pair<String, () -> Unit>> = listOf(
+        val items: List<Pair<String, () -> Unit>> = listOf<Pair<String, () -> Unit>>(
             getString(R.string.setting_city, city) to {
                 promptText(getString(R.string.city_prompt), prefs.city, getString(R.string.city_hint)) {
                     prefs.city = it
@@ -488,15 +503,63 @@ class MainActivity : Activity() {
             },
             getString(R.string.setting_phone_setup) to { showPhoneSetup() },
             getString(R.string.setting_android) to { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }; Unit },
-            getString(R.string.setting_default_home) to {
-                runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                    .onFailure { Toast.makeText(this, R.string.no_home_settings, Toast.LENGTH_LONG).show() }
-                Unit
-            },
-        )
+            getString(R.string.setting_default_home) to { chooseDefaultHome() },
+        ) + listOfNotNull<Pair<String, () -> Unit>>(stockHome()?.let { stock ->
+            getString(R.string.setting_stock_home, stock.loadLabel(packageManager)) to { showStockHomeHelp(stock) }
+        })
         dialog().setTitle(R.string.settings)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
+    }
+
+    /**
+     * Android's launcher picker, preceded by the computer steps when Google TV's own home is on:
+     * that one outranks any installed app, so the picker alone doesn't change the Home button.
+     */
+    private fun chooseDefaultHome() {
+        val openPicker = {
+            runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                .onFailure { Toast.makeText(this, R.string.no_home_settings, Toast.LENGTH_LONG).show() }
+        }
+        val stock = stockHome()
+        if (stock == null || !stock.enabled) { openPicker(); return }
+        dialog().setTitle(R.string.setting_default_home)
+            .setMessage(getString(R.string.make_default_body, stock.loadLabel(packageManager), stock.packageName))
+            .setPositiveButton(R.string.make_default_picker) { _, _ -> openPicker() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The home screen the TV came with (Google TV, or Android TV on older boxes), switched off or not. */
+    private fun stockHome(): ApplicationInfo? = STOCK_HOMES.firstNotNullOfOrNull {
+        runCatching { packageManager.getApplicationInfo(it, 0) }.getOrNull()
+    }
+
+    /**
+     * The way back to the TV's own home screen. An app can't switch another one on, so when it
+     * was turned off this opens its system page, which has the Enable button.
+     */
+    private fun showStockHomeHelp(stock: ApplicationInfo) {
+        val label = stock.loadLabel(packageManager)
+        val b = dialog().setTitle(getString(R.string.setting_stock_home, label))
+            .setNegativeButton(android.R.string.cancel, null)
+        if (stock.enabled) {
+            b.setMessage(getString(R.string.stock_home_on, label))
+                .setPositiveButton(R.string.stock_home_open) { _, _ ->
+                    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(stock.packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { startActivity(home) }
+                        .onFailure { Toast.makeText(this, getString(R.string.cannot_open, label), Toast.LENGTH_SHORT).show() }
+                }
+        } else {
+            b.setMessage(getString(R.string.stock_home_off, label))
+                .setPositiveButton(R.string.stock_home_open_page) { _, _ ->
+                    val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${stock.packageName}"))
+                    runCatching { startActivity(page) }
+                        .onFailure { Toast.makeText(this, getString(R.string.cannot_open, label), Toast.LENGTH_SHORT).show() }
+                }
+        }
+        b.show()
     }
 
     /** Checklist of every installed app; unticked ones are hidden from the grid. */
@@ -665,21 +728,33 @@ class MainActivity : Activity() {
     private fun updateClock() {
         val now = LocalDateTime.now()
         val timePattern = if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a"
-        clockView.text = now.format(DateTimeFormatter.ofPattern(timePattern, Locale.getDefault()))
-        dateView.text = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()))
+        // Setting a text redraws the screen even when it is the same, so only do it on a change.
+        val time = now.format(DateTimeFormatter.ofPattern(timePattern, Locale.getDefault()))
+        if (clockView.text.toString() != time) clockView.text = time
+        val date = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()))
+        if (dateView.text.toString() != date) dateView.text = date
     }
 
-    private fun refreshWidgets(force: Boolean) {
+    /**
+     * Fetches whatever is due. [background] marks the once-a-minute call made while the home
+     * screen just sits there: it leaves a row alone while the user is moving about in it.
+     */
+    private fun refreshWidgets(force: Boolean, background: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (force || now - lastWeatherAt > 30 * 60_000L) {
+        if (force || now - lastWeatherAt > WEATHER_REFRESH_MS) {
             lastWeatherAt = now
+            if (force) weatherShown = false   // the place or unit may have changed
             scope.launch {
                 val w = WeatherService.fetch(prefs.city)
                 if (w == null) {
+                    // Try again soon; meanwhile the last reading beats an error.
+                    lastWeatherAt = now - WEATHER_REFRESH_MS + FAILED_RETRY_MS
+                    if (weatherShown) return@launch
                     weatherTemp.text = ""
                     weatherDesc.text = getString(R.string.weather_unavailable)
                     sunTimes.visibility = View.GONE
                 } else {
+                    weatherShown = true
                     weatherTemp.text = "${w.symbol} ${w.temperature(prefs.fahrenheit)}"
                     weatherDesc.text = if (w.place.isBlank()) w.description else "${w.description} · ${w.place}"
                     if (w.sunrise != null && w.sunset != null) {
@@ -691,24 +766,36 @@ class MainActivity : Activity() {
                 }
             }
         }
-        refreshNews(force)
-        refreshTonight(force)
-        if (force || now - lastAgendaAt > 15 * 60_000L) {
-            lastAgendaAt = now
-            val url = prefs.icsUrl
-            if (url.isBlank()) {
-                agendaScroll.visibility = View.GONE
-                agendaStatus.visibility = View.GONE
-            } else {
-                val urls = url.split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
-                scope.launch {
-                    val events = CalendarService.upcoming(urls, max = MAX_EVENT_CARDS)
-                    when {
-                        events == null -> showAgendaStatus(getString(R.string.agenda_error))
-                        events.isEmpty() -> showAgendaStatus(getString(R.string.agenda_empty))
-                        else -> renderAgenda(events)
-                    }
-                }
+        if (!(background && newsRow.hasFocus())) refreshNews(force)
+        if (!(background && tonightCard.hasFocus())) refreshTonight(force)
+        if (!(background && agendaRow.hasFocus())) refreshAgenda(force)
+    }
+
+    private fun refreshAgenda(force: Boolean) {
+        val now = System.currentTimeMillis()
+        // Past midnight the "Today" and "Tomorrow" labels are wrong, so don't wait for the interval.
+        val newDay = agendaDay != null && agendaDay != LocalDate.now()
+        if (newDay) agendaEvents?.takeIf { it.isNotEmpty() }?.let { renderAgenda(it) }
+        if (!force && !newDay && now - lastAgendaAt <= AGENDA_REFRESH_MS) return
+        lastAgendaAt = now
+        if (force) agendaEvents = null
+        agendaDay = LocalDate.now()
+        val url = prefs.icsUrl
+        if (url.isBlank()) {
+            agendaScroll.visibility = View.GONE
+            agendaStatus.visibility = View.GONE
+            return
+        }
+        val urls = url.split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
+        scope.launch {
+            val agenda = CalendarService.upcoming(urls, max = MAX_EVENT_CARDS)
+            if (url != prefs.icsUrl) return@launch   // changed meanwhile; its own fetch is under way
+            if (agenda == null || !agenda.complete) lastAgendaAt = now - AGENDA_REFRESH_MS + FAILED_RETRY_MS
+            when {
+                // Keep showing what is known; an error card only helps when there is nothing else.
+                agenda == null -> if (agendaEvents == null) showAgendaStatus(getString(R.string.agenda_error))
+                agenda.events.isEmpty() -> { agendaEvents = agenda.events; showAgendaStatus(getString(R.string.agenda_empty)) }
+                agenda.events != agendaEvents -> { agendaEvents = agenda.events; renderAgenda(agenda.events) }
             }
         }
     }
@@ -782,10 +869,19 @@ class MainActivity : Activity() {
         val whenLine = buildString {
             append(e.start.format(datePattern))
             if (e.allDay) {
+                // An all-day event's end is the morning after its last day.
+                val last = e.end?.minusDays(1)
+                if (last != null && last.isAfter(e.start)) append(" – ").append(last.format(datePattern))
                 append(" · ").append(getString(R.string.all_day))
             } else {
                 append(" · ").append(e.start.format(timePattern))
-                e.end?.let { end -> if (end.isAfter(e.start)) append(" – ").append(end.format(timePattern)) }
+                e.end?.let { end ->
+                    if (end.isAfter(e.start)) {
+                        append(" – ")
+                        if (end.toLocalDate() != e.start.toLocalDate()) append(end.format(datePattern)).append(" · ")
+                        append(end.format(timePattern))
+                    }
+                }
             }
         }
         val body = buildString {
@@ -800,8 +896,9 @@ class MainActivity : Activity() {
     }
 
     private fun dayLabel(e: CalendarService.Event): String {
-        val today = LocalDateTime.now().toLocalDate()
-        return when (e.start.toLocalDate()) {
+        val today = LocalDate.now()
+        // Something that began earlier and is still going on belongs to today.
+        return when (maxOf(e.start.toLocalDate(), today.takeIf { e.end != null } ?: e.start.toLocalDate())) {
             today -> getString(R.string.today)
             today.plusDays(1) -> getString(R.string.tomorrow)
             else -> e.start.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
@@ -810,6 +907,11 @@ class MainActivity : Activity() {
 
     private fun timeLabel(e: CalendarService.Event): String {
         if (e.allDay) return getString(R.string.all_day)
+        val end = e.end
+        if (end != null && e.start.toLocalDate() < LocalDate.now()) {
+            return if (end.toLocalDate() == LocalDate.now()) getString(R.string.until_time, clockText(end.toLocalTime()))
+            else getString(R.string.all_day)
+        }
         val pattern = if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a"
         return e.start.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
     }
@@ -1114,11 +1216,14 @@ class MainActivity : Activity() {
         }
         val now = System.currentTimeMillis()
         if (!force && now - lastNewsAt < NEWS_REFRESH_MS) return
+        // The "couldn't load" message is for the first try, not for every quiet retry.
+        val firstTry = lastNewsAt == 0L
         lastNewsAt = now
         scope.launch {
             val items = NewsService.fetch(this@MainActivity, urls, MAX_NEWS_CARDS)
             if (items == null) {
-                if (newsRow.childCount == 0) Toast.makeText(this@MainActivity, R.string.news_error, Toast.LENGTH_SHORT).show()
+                lastNewsAt = now - NEWS_REFRESH_MS + FAILED_RETRY_MS
+                if (newsRow.childCount == 0 && (force || firstTry)) Toast.makeText(this@MainActivity, R.string.news_error, Toast.LENGTH_SHORT).show()
                 return@launch
             }
             renderNews(items)
@@ -1284,7 +1389,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTonight(text: String) {
-        findViewById<TextView>(R.id.tonightText).text = text
+        findViewById<TextView>(R.id.tonightText).apply { if (this.text.toString() != text) this.text = text }
         tonightCard.visibility = View.VISIBLE
     }
 
@@ -1871,6 +1976,10 @@ class MainActivity : Activity() {
         const val MAX_EVENT_CARDS = 40
         const val MAX_NEWS_CARDS = 30
         const val NEWS_REFRESH_MS = 30 * 60_000L
+        const val WIDGET_TICK_MS = 60_000L
+        const val WEATHER_REFRESH_MS = 30 * 60_000L
+        const val AGENDA_REFRESH_MS = 15 * 60_000L
+        const val FAILED_RETRY_MS = 2 * 60_000L
         const val TONIGHT_RETRY_MS = 30 * 60_000L
         const val HA_REFRESH_MS = 60_000L
         const val HA_TICK_MS = 30_000L
@@ -1880,6 +1989,7 @@ class MainActivity : Activity() {
         const val WALLPAPER_RETRY_MS = 3 * 60_000L
         const val CROSSFADE_MS = 1500
         const val SETUP_PORT = 8765
+        val STOCK_HOMES = listOf("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher")
         const val THEME_PHOTO = "photo"
         const val THEME_DARK = "dark"
     }

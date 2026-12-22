@@ -33,15 +33,24 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > • Home Assistant: your lights, switches, scenes and sensors as chips on the home screen, from your own server.
 >
 > SET UP FROM YOUR PHONE OR PC
-> Nothing long is typed with the remote. Settings › "Set up from your phone" shows a QR code and an address. Scan it with your phone, or type the address into any browser on the same Wi-Fi, and one page lets you paste calendar links, news sources and API keys straight to the TV. Saving needs the 4-digit code shown on the TV; the page exists only while that screen is open, only on your home network, and keys already stored are never shown.
+> Nothing long is typed with the remote. Settings › "Set up from your phone" shows a QR code and an address. Scan it with your phone, or type the address into any browser on the same Wi-Fi, and one page lets you paste calendar links, news sources and API keys straight to the TV. The page opens only with the 4-digit code shown on the TV; the page exists only while that screen is open, only on your home network, and keys already stored are never shown.
 >
 > BRING YOUR OWN KEYS
 > Weather, photos and the launcher itself need no account. The assistant, Unsplash and Cielo features use API keys you create with those services and paste in from your phone. Keys stay on the TV. The developer runs no server and collects nothing. See the privacy policy for exactly which service receives what.
 >
 > MAKING IT YOUR HOME SCREEN
-> Google TV has no "choose launcher" setting, so making TV Launcher the home screen takes a one-time step from a computer with adb (Android's debugging tool). The instructions are in the app's Settings under "Choose default launcher" and on the support page. Until you do that, TV Launcher works as a normal app you open from the Google TV home.
+> Google TV has no "choose launcher" setting, so making TV Launcher the home screen takes a one-time step from a computer with adb (Android's debugging tool). The instructions are in the app's Settings under "Choose default launcher" and on the support page. Until you do that, TV Launcher works as a normal app you open from the Google TV home. Changed your mind? Settings › "Return to Google TV" takes you back, no computer needed.
 >
 > Made for Android TV and Google TV (Android 8.0 or later) and the remote's D-pad. It also installs on phones and tablets, where it works as a simple kiosk-style front screen.
+
+**Release notes, 1.7.0** (500 max):
+
+> • Weather, calendar and news now stay up to date while the home screen is open
+> • Calendar: moved, cancelled and "second Tuesday" style meetings show correctly, and duplicates are gone
+> • Screensaver uses far less power and recovers when the network drops
+> • Phone setup page asks for the TV's code before showing anything
+> • New: Settings › Return to Google TV
+> • Temperatures start in °F or °C to match your region
 
 **Category**: Tools. **Tags**: launcher, home screen, TV.
 

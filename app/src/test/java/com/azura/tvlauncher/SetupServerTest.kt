@@ -29,29 +29,41 @@ class SetupServerTest {
         var saved: Map<String, String>? = null
         val server = SetupServer(
             port = 18765,
-            current = { mapOf("city" to "Denver", "ha_url" to "http://ha.local:8123") },
+            current = { mapOf("city" to "Denver", "ics" to "https://cal.example/private-abc/basic.ics", "ha_url" to "http://ha.local:8123") },
             secretsSet = { setOf("gemini_key") },
             onSave = { saved = it },
         )
         assertTrue("server should start on a LAN address", server.start())
         try {
-            val (getCode, page) = request(server.address, "GET")
+            // Without the code nothing that is already set may be visible.
+            val (getCode, first) = request(server.address, "GET")
             assertEquals(200, getCode)
+            assertTrue(first.contains("Enter the code shown on the TV"))
+            for (private in listOf("Denver", "private-abc", "ha.local", "Already set", server.code)) {
+                assertTrue("$private shown before the code", !first.contains(private))
+            }
+
+            val (formCode, page) = request(server.address, "POST", "code=${server.code}")
+            assertEquals(200, formCode)
+            assertEquals("the code alone saves nothing", null, saved)
+            assertTrue(page.contains("https://cal.example/private-abc/basic.ics"))
             assertTrue(page.contains("value=\"Denver\""))
             assertTrue("secrets are never echoed", !page.contains("value=\"AIza"))
             assertTrue(page.contains("Already set. Leave blank to keep it."))
 
-            val (wrong, wrongPage) = request(server.address, "POST", "code=0000&city=Paris")
+            val (wrong, wrongPage) = request(server.address, "POST", "code=${if (server.code == "0000") "0001" else "0000"}&save=1&city=Paris")
             assertEquals(403, wrong)
             assertTrue(wrongPage.contains("Wrong code"))
+            assertTrue(!wrongPage.contains("private-abc"))
             assertEquals(null, saved)
 
-            val body = "code=${server.code}&city=Paris%20%26%20Lyon&gemini_key=&claude_key=sk-ant-1&ics=https%3A%2F%2Fa.example%2Fx.ics%0Ahttps%3A%2F%2Fb.example%2Fy.ics"
+            val body = "code=${server.code}&save=1&city=Paris%20%26%20Lyon&gemini_key=&claude_key=sk-ant-1&ics=https%3A%2F%2Fa.example%2Fx.ics%0Ahttps%3A%2F%2Fb.example%2Fy.ics"
             val (ok, okPage) = request(server.address, "POST", body)
             assertEquals(200, ok)
             assertTrue(okPage.contains("Saved to the TV"))
             val s = saved!!
             assertEquals("Paris & Lyon", s["city"])
+            assertTrue("only settings are passed on", "code" !in s && "save" !in s)
             assertEquals("sk-ant-1", s["claude_key"])
             assertTrue("blank secret is dropped so the old key is kept", !s.containsKey("gemini_key"))
             assertEquals("https://a.example/x.ics\nhttps://b.example/y.ics", s["ics"])
@@ -67,8 +79,9 @@ class SetupServerTest {
         val server = SetupServer(18766, { emptyMap() }, { emptySet() }, { })
         assertTrue(server.start())
         try {
-            repeat(4) { assertEquals(403, request(server.address, "POST", "code=9999").first) }
-            val (code, page) = request(server.address, "POST", "code=9999")
+            val wrong = if (server.code == "9999") "9998" else "9999"
+            repeat(4) { assertEquals(403, request(server.address, "POST", "code=$wrong").first) }
+            val (code, page) = request(server.address, "POST", "code=$wrong")
             assertEquals(403, code)
             assertTrue(page.contains("Too many wrong codes"))
         } finally {

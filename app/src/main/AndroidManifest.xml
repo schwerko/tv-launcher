@@ -19,6 +19,9 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- The TV's own home screen, for Settings › Return to Google TV. -->
+        <package android:name="com.google.android.apps.tv.launcherx" />
+        <package android:name="com.google.android.tvlauncher" />
         <!-- Streaming apps the Ask panel deep-links into: TV editions and phone/tablet editions. -->
         <package android:name="com.netflix.ninja" />
         <package android:name="com.netflix.mediaclient" />
