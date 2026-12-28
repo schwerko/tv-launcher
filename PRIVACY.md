@@ -1,6 +1,6 @@
 # TV Launcher privacy policy
 
-_Last updated: 22 December 2026. Applies to the Android TV app "TV Launcher" (package `com.azura.tvlauncher`)._
+_Last updated: 28 December 2026. Applies to the Android TV app "TV Launcher" (package `com.azura.tvlauncher`)._
 
 ## The short version
 
@@ -46,6 +46,7 @@ Stored in the app's private storage, readable only by the app:
 - the day's "What's on tonight" lines and the interests you ticked;
 - a cache of news thumbnails and the last headlines of each source;
 - which apps you hid or pinned, and the last air-conditioner unit shown;
+- the app version and date this copy was first used while the app was a paid download (so a later version can recognise early buyers);
 - a cache of downloaded background images.
 
 Android app backup is turned off for this app, so these values are not copied to a cloud backup. Uninstalling the app, or clearing its data in Android settings, deletes all of it. Revoke an API key at the service that issued it if you want to be sure it can no longer be used.

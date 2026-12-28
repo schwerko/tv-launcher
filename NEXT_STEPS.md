@@ -31,6 +31,10 @@ The test track runs 1.1.1 (3); 1.1.2 (5) (app-drawer icon on phones/tablets, app
 
 Bump `versionCode` (and `versionName`) in `app/build.gradle.kts`, then `./gradlew bundleRelease` with the environment variables from the README. Commit the change.
 
+## 6a. If the price model ever changes
+
+From 1.8.0 the app notes on the device that it was in use while it was a paid download (`EarlyBuyer.kt`), so a later version can keep everything unlocked for early buyers. Google Play offers no way to look this up afterwards, and paid-to-free cannot be undone. Order matters: a version that no longer writes the note must be the live one **before** the price changes, or every new free download would count as a buyer. A buyer who loses the note (new TV, reset, reinstall) can be given a one-time promo code for the unlock (up to 500 per quarter).
+
 ## 7. Optional
 
 - Test the Unsplash background with a real access key (unsplash.com/developers → New application → Access Key, paste under Settings › Background › Unsplash). That code path has not been exercised with a key.

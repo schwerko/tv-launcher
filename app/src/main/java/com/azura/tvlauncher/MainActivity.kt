@@ -181,6 +181,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
+        EarlyBuyer.mark(this)
         // The theme has to be chosen before any view is created.
         if (isDark) setTheme(R.style.Theme_Launcher_Dark)
         super.onCreate(savedInstanceState)
