@@ -4,6 +4,7 @@ import com.azura.tvlauncher.HomeKeyFilter.Action.OPEN
 import com.azura.tvlauncher.HomeKeyFilter.Action.PASS
 import com.azura.tvlauncher.HomeKeyFilter.Action.SWALLOW
 import com.azura.tvlauncher.HomeKeyFilter.Action.WAIT
+import com.azura.tvlauncher.HomeKeyFilter.Action.WAKE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,7 +16,7 @@ class HomeButtonTest {
     fun shortPressOpensOnRelease() {
         val f = HomeKeyFilter()
         repeat(2) {
-            assertEquals(WAIT, f.onDown(0))
+            assertEquals(WAIT, f.onDown(0, 0))
             assertEquals(OPEN, f.onUp())
         }
     }
@@ -23,37 +24,48 @@ class HomeButtonTest {
     @Test
     fun longPressIsNotAlsoAShortOne() {
         val f = HomeKeyFilter()
-        assertEquals(WAIT, f.onDown(0))
+        assertEquals(WAIT, f.onDown(0, 0))
         assertTrue(f.onHeld())
-        assertEquals(SWALLOW, f.onDown(1))
+        assertEquals(SWALLOW, f.onDown(1, 0))
         assertEquals(SWALLOW, f.onUp())
         assertFalse(f.onHeld())   // a late timer after the release does nothing
-        assertEquals(WAIT, f.onDown(0))
+        assertEquals(WAIT, f.onDown(0, 0))
         assertEquals(OPEN, f.onUp())
     }
 
     @Test
-    fun screensaverPressGoesToTheSystemAsAWhole() {
+    fun screensaverPressWakesOnceAndIsNeverAlsoAShortOrLongPress() {
         val f = HomeKeyFilter()
         f.dreaming = true
-        assertEquals(PASS, f.onDown(0))
+        assertEquals(WAKE, f.onDown(0, 0))
         f.dreaming = false   // the press itself woke the TV
         assertFalse(f.onHeld())
-        assertEquals(PASS, f.onDown(1))
-        assertEquals(PASS, f.onUp())
-        assertEquals(WAIT, f.onDown(0))
+        assertEquals(SWALLOW, f.onDown(1, 0))
+        assertEquals(SWALLOW, f.onUp())
+        assertEquals(WAIT, f.onDown(0, 0))
     }
 
     @Test
     fun screensaverStartingMidPressDoesNotSplitIt() {
         val f = HomeKeyFilter()
-        assertEquals(WAIT, f.onDown(0))
+        assertEquals(WAIT, f.onDown(0, 0))
         f.dreaming = true
         assertEquals(OPEN, f.onUp())
     }
 
     @Test
     fun releaseWithoutAPressIsLeftAlone() = assertEquals(PASS, HomeKeyFilter().onUp())
+
+    @Test
+    fun aPressTheServiceMakesItselfBelongsToTheSystem() {
+        val f = HomeKeyFilter()
+        f.dreaming = true   // the safety net fires while the screensaver is still up
+        f.passSystemPress(5_000)
+        assertEquals(PASS, f.onDown(0, 5_010))
+        assertEquals(PASS, f.onDown(1, 5_600))
+        assertEquals(PASS, f.onUp())
+        assertEquals(WAKE, f.onDown(0, 6_001))   // later presses are ours again
+    }
 
     @Test
     fun onlyTheTvsOwnHomeScreensCount() {

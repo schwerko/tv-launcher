@@ -223,7 +223,9 @@ launcher" (the welcome guide offers it too), read what it does, choose Agree, an
 "TV Launcher Azure: Home button" in Android's Accessibility settings. It is an accessibility
 service (`HomeButtonService`) that acts only on the Home key and on the appearance of the TV's own
 home screen; everything else is passed on. It runs in its own process so a busy launcher can't
-delay the remote. During the screensaver it lets Home through, because that press wakes the TV.
+delay the remote. During the screensaver, Home opens the launcher underneath and then ends the screensaver with
+a Back press, so the TV's own home screen never shows; if the screensaver ignores that, the press
+is handed to the system after a moment.
 Holding Home
 still opens the TV's quick panel (Wi-Fi, sleep timer, settings). Settings › Return to Google TV switches it off again.
 

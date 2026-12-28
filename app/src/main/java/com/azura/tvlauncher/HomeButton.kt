@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewConfiguration
@@ -23,7 +24,7 @@ import androidx.core.content.ContextCompat
  * Android hands the service each key press before anything else sees it. Only Home is acted on;
  * every other key is passed on untouched, and nothing is logged, stored or sent. Holding Home still
  * opens the TV's quick panel, which has to be done here because the system no longer sees the
- * press. As a fallback the service also hears when the TV's own home screen appears
+ * press, and Home still wakes the TV from the screensaver. As a fallback the service also hears when the TV's own home screen appears
  * (home_button_service.xml limits window events to those packages); it cannot read the screen.
  *
  * Runs in its own process, so a busy launcher can never hold up the remote in other apps.
@@ -36,6 +37,8 @@ class HomeButtonService : AccessibilityService() {
         // On TVs the "notifications" action is what opens the quick panel, as a held Home normally does.
         if (keys.onHeld()) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
     }
+    /** Safety net: a screensaver that ignored Back must not leave the TV asleep. */
+    private val stillAsleep = Runnable { if (keys.dreaming) systemHome() }
     private var listening = false
 
     private val receiver = object : BroadcastReceiver() {
@@ -61,6 +64,7 @@ class HomeButtonService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(held)
+        handler.removeCallbacks(stillAsleep)
         if (listening) unregisterReceiver(receiver)
         listening = false
         super.onDestroy()
@@ -70,15 +74,33 @@ class HomeButtonService : AccessibilityService() {
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
         val down = event.action == KeyEvent.ACTION_DOWN
         if (!down || event.repeatCount == 0) handler.removeCallbacks(held)
-        val action = if (down) keys.onDown(event.repeatCount) else keys.onUp()
+        val action = if (down) keys.onDown(event.repeatCount, SystemClock.uptimeMillis()) else keys.onUp()
         when (action) {
             HomeKeyFilter.Action.PASS -> return false
             HomeKeyFilter.Action.SWALLOW -> Unit
             // Repeats are made up further down the line, so a held key has to be timed here.
             HomeKeyFilter.Action.WAIT -> handler.postDelayed(held, ViewConfiguration.getLongPressTimeout().toLong())
-            HomeKeyFilter.Action.OPEN -> if (!openLauncher()) performGlobalAction(GLOBAL_ACTION_HOME)
+            HomeKeyFilter.Action.OPEN -> if (!openLauncher()) systemHome()
+            HomeKeyFilter.Action.WAKE -> wakeToLauncher()
         }
         return true
+    }
+
+    /**
+     * Home during the screensaver. Left to the system, it wakes the TV and shows the TV's own home
+     * screen for a moment. So the launcher is opened underneath first, and then a Back press, which
+     * screensavers end on, uncovers it.
+     */
+    private fun wakeToLauncher() {
+        if (!openLauncher() || !performGlobalAction(GLOBAL_ACTION_BACK)) { systemHome(); return }
+        handler.removeCallbacks(stillAsleep)
+        handler.postDelayed(stillAsleep, WAKE_TIMEOUT_MS)
+    }
+
+    /** Hands Home to the system: it wakes the TV if needed and opens the default home screen. */
+    private fun systemHome() {
+        keys.passSystemPress(SystemClock.uptimeMillis())   // the press this makes may come back through here
+        performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -92,36 +114,57 @@ class HomeButtonService : AccessibilityService() {
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }.onFailure { Log.w("HomeButton", "couldn't open the launcher", it) }.isSuccess
+
+    private companion object {
+        /** "Screensaver stopped" arrives up to a second after a wake that worked. */
+        const val WAKE_TIMEOUT_MS = 2500L
+    }
 }
 
 /** Decides what happens to each part (down, repeats, up) of a Home press. */
 class HomeKeyFilter {
-    enum class Action { PASS, SWALLOW, WAIT, OPEN }
+    enum class Action { PASS, SWALLOW, WAIT, OPEN, WAKE }
 
-    /** While the screensaver runs, Home must reach the system: that is what wakes the TV. */
+    /** Set by the service while the screensaver runs. */
     @Volatile var dreaming = false
 
-    /** A press belongs wholly to the system or to us. True until a press is seen from its start. */
-    private var passing = true
+    /** Who a press belongs to, from its start to its release. Until one is seen whole: the system. */
+    private enum class Press { SYSTEM, SHORT, HELD, WAKE }
+    private var press = Press.SYSTEM
+    private var passUntil = 0L
 
-    private var held = false
-
-    fun onDown(repeat: Int): Action {
-        if (repeat == 0) { passing = dreaming; held = false }
-        return if (passing) Action.PASS else if (repeat == 0) Action.WAIT else Action.SWALLOW
+    fun onDown(repeat: Int, now: Long): Action {
+        if (repeat == 0) press = when {
+            now < passUntil -> Press.SYSTEM
+            dreaming -> Press.WAKE
+            else -> Press.SHORT
+        }
+        return when {
+            press == Press.SYSTEM -> Action.PASS
+            repeat > 0 -> Action.SWALLOW
+            press == Press.WAKE -> Action.WAKE
+            else -> Action.WAIT
+        }
     }
 
     /** A short press opens the launcher on release, so that a long one can mean something else. */
     fun onUp(): Action {
-        val action = if (passing) Action.PASS else if (held) Action.SWALLOW else Action.OPEN
-        passing = true   // over; a stray release is not ours
+        val action = when (press) {
+            Press.SYSTEM -> Action.PASS
+            Press.SHORT -> Action.OPEN
+            Press.HELD, Press.WAKE -> Action.SWALLOW
+        }
+        press = Press.SYSTEM   // over; a stray release is not ours
         return action
     }
 
+    /** The service is about to press Home itself: that press, within a second, is the system's. */
+    fun passSystemPress(now: Long) { passUntil = now + 1000 }
+
     /** The key has been down for a while: true if this is a long press of ours. */
     fun onHeld(): Boolean {
-        held = !passing
-        return held
+        if (press == Press.SHORT) press = Press.HELD
+        return press == Press.HELD
     }
 }
 
