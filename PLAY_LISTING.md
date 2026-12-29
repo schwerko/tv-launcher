@@ -22,10 +22,12 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > • Weather from Open-Meteo for any city you type (starts with the city of your time zone).
 > • Calendar cards: paste the private ICS link of a Google, Outlook or iCloud calendar and see the next 7 days in a row you scroll through; press a card for the details. Several feeds are merged.
 > • Background photos: Wikimedia Commons' picture of the day, your own Unsplash key, or your own image URLs. Plain dark if you prefer.
-> • Two themes, under Settings > Theme: Photo (colour background photos, glass cards, blue accents) or Dark (the same photos in black and white, grey glass cards, white text).
+> • Two themes: Photo (colour photos, blue accents) or Dark (the same photos in black and white).
+> • See-through cards and app tiles: Standard, Glass or Clear, for how much of the photo shows through.
+> • Backup: download this TV's setup to your phone and restore it later, or on another TV. Keys are never included.
 > • Screensaver: a full-screen slideshow of those photos with a clock and captions.
 > • Ask: press one button, speak or type a question, and get an answer from Google Gemini (free key) or Claude (paid key, with live web search). Titles the answer mentions open directly in Netflix, HBO Max, Apple TV, Disney+, Prime Video or YouTube.
-> • Air-conditioner card for Mitsubishi Electric mini-splits with the Mitsubishi Comfort (Kumo) Wi-Fi adapter, or Cielo controllers: power, temperature, mode and fan for each room, with the room temperature. Mitsubishi units are controlled through the Mitsubishi Comfort service (or directly on your home network where the unit allows it).
+> • Air-conditioner card for Mitsubishi Electric mini-splits with the Mitsubishi Comfort (Kumo) adapter, or Cielo controllers: power, temperature, mode and fan for each room.
 > • Now playing: what Spotify, YouTube or any app is playing, with play/pause and skip.
 > • Sunrise and sunset for your weather city.
 > • News you watch, not read: headlines from sources you choose (BBC, NPR, ESPN and more, or any RSS address); press one and YouTube plays the coverage.
@@ -33,13 +35,13 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > • Home Assistant: your lights, switches, scenes and sensors as chips on the home screen, from your own server.
 >
 > SET UP FROM YOUR PHONE OR PC
-> Nothing long is typed with the remote. Settings › "Set up from your phone" shows a QR code and an address. Scan it with your phone, or type the address into any browser on the same Wi-Fi, and one page lets you paste calendar links, news sources and API keys straight to the TV. The page opens only with the 4-digit code shown on the TV; the page exists only while that screen is open, only on your home network, and keys already stored are never shown.
+> Nothing long is typed with the remote. Settings › "Set up from your phone" shows a QR code and an address. Open it on your phone or any browser on the same Wi-Fi, and paste calendar links, news sources and API keys straight to the TV. The page opens only with the 4-digit code shown on the TV, only while that screen is open, and only on your home network. Keys already stored are never shown.
 >
 > BRING YOUR OWN KEYS
 > Weather, photos and the launcher itself need no account. The assistant, Unsplash and Cielo features use API keys you create with those services and paste in from your phone. Keys stay on the TV. The developer runs no server and collects nothing. See the privacy policy for exactly which service receives what.
 >
 > MAKING IT YOUR HOME SCREEN
-> No computer needed. The welcome guide helps you switch on the Home button option, and Home then opens TV Launcher. It uses Android's AccessibilityService API for this one purpose: noticing the Home button and the TV's own home screen. It does not read the screen, and no key press is stored or sent. The option is off until you agree to it, and without it TV Launcher works as a normal app. If you prefer, it can also be set up from a computer with adb. Changed your mind? Settings › "Return to Google TV" takes you back.
+> No computer needed. The welcome guide helps you switch on the Home button option, and Home then opens TV Launcher. It uses Android's AccessibilityService API for this one purpose: noticing the Home button and the TV's own home screen. It does not read the screen, and no key press is stored or sent. The option is off until you agree to it, and without it TV Launcher works as a normal app. Changed your mind? Settings › "Return to Google TV" takes you back.
 >
 > Made for Android TV and Google TV (Android 8.0 or later) and the remote's D-pad. It also installs on phones and tablets, where it works as a simple kiosk-style front screen.
 
@@ -55,9 +57,13 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 
 **Release notes, 2.0.0** (500 max):
 
-> • New: put your apps in your own order, and group them in folders
-> • New: give each calendar a name and colour, and open the full week at a glance
-> • New: back up this TV's setup to your phone and restore it later or on another TV (keys are never included)
+> • New: put apps in your own order and group them in folders
+> • New: name and colour each calendar, and open the full week
+> • New: see-through cards and app tiles (Standard, Glass, Clear)
+> • New: back up this TV's setup to your phone and restore it (keys are never included)
+> • Smoother moving around: the highlighted item is always fully in view, and Home returns to the first app
+> • Back and Cancel in a settings sub-menu return to Settings
+> • Titles from Ask now open in Netflix
 
 **Release notes, 1.8.0** (500 max):
 

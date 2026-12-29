@@ -143,7 +143,7 @@
     <string name="about_show">Play the thank-you show</string>
     <string name="setting_support">\u2665 Support this app…</string>
     <string name="support_title">Support this app</string>
-    <string name="support_text">This app is free and has no ads. If you like it, you can leave a tip: scan the code with your phone, or type the address into its browser.\n\nA tip is voluntary and unlocks nothing. Everything in the app is already yours.</string>
+    <string name="support_text">This app has no ads and nothing to unlock. If you like it, you can leave a tip: scan the code with your phone, or type the address into its browser.\n\nA tip is voluntary and unlocks nothing. Everything in the app is already yours.</string>
     <string name="support_sent">I sent a tip</string>
     <string name="support_button">\u2661 Support</string>
     <string name="support_hide">Put away</string>

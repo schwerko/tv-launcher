@@ -598,7 +598,7 @@ class MainActivity : Activity() {
         }
         dialog().setTitle(title).setView(padded(input))
             .setPositiveButton(android.R.string.ok) { _, _ -> input.text.toString().trim().take(24).takeIf { it.isNotEmpty() }?.let(onDone) }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
         input.requestFocus()
     }
@@ -820,7 +820,7 @@ class MainActivity : Activity() {
                 }
             }
             .setPositiveButton(R.string.make_default_picker) { _, _ -> openPicker() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
     }
 
@@ -836,7 +836,7 @@ class MainActivity : Activity() {
     private fun showStockHomeHelp(stock: ApplicationInfo) {
         val label = stock.loadLabel(packageManager)
         val b = dialog().setTitle(getString(R.string.setting_stock_home, label))
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
         if (stock.enabled) {
             val hooked = HomeButton.isRunning(this)
             b.setMessage(getString(if (hooked) R.string.stock_home_hooked else R.string.stock_home_on, label))
@@ -926,7 +926,7 @@ class MainActivity : Activity() {
             .setPositiveButton(R.string.home_button_turn_off) { _, _ ->
                 turnHomeButtonOff { Toast.makeText(this, R.string.home_button_is_off, Toast.LENGTH_SHORT).show() }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
     }
 
@@ -1222,7 +1222,7 @@ class MainActivity : Activity() {
         val input = lineInput(current, hint)
         dialog().setTitle(title).setView(padded(input))
             .setPositiveButton(android.R.string.ok) { _, _ -> onDone(input.text.toString()) }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
         input.requestFocus()
     }
@@ -1242,6 +1242,9 @@ class MainActivity : Activity() {
             addView(input)
         }
     }
+
+    /** For a Cancel button: the same as pressing Back, so it leads to the menu the dialog was opened from. */
+    private val backOneLevel = android.content.DialogInterface.OnClickListener { d, _ -> d.cancel() }
 
     /** Where Back should lead from the next dialog that is built; see [openFrom]. */
     private var backTarget: (() -> Unit)? = null
@@ -1674,7 +1677,7 @@ class MainActivity : Activity() {
                 2 -> openFrom(again) {
                     dialog().setTitle(R.string.cal_remove).setMessage(R.string.cal_remove_body)
                         .setPositiveButton(R.string.cal_remove_yes) { _, _ -> saveCalendars(prefs.calendars.filter { it.url != cal.url }) }
-                        .setNegativeButton(android.R.string.cancel, null)
+                        .setNegativeButton(android.R.string.cancel, backOneLevel)
                         .show()
                 }
             }
@@ -1811,7 +1814,7 @@ class MainActivity : Activity() {
             dialog().setTitle(R.string.ask)
                 .setMessage(if (useGemini) R.string.ask_not_configured_gemini else R.string.ask_not_configured)
                 .setPositiveButton(R.string.hint_open_settings) { _, _ -> showSettings() }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, backOneLevel)
                 .show()
             return
         }
@@ -1979,7 +1982,7 @@ class MainActivity : Activity() {
 
     private fun showMediaAccessHelp() {
         val b = dialog().setTitle(R.string.media_access_title).setMessage(R.string.media_access_body)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
         val settingsIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         if (settingsIntent.resolveActivity(packageManager) != null) {
             b.setPositiveButton(R.string.media_access_open) { _, _ -> runCatching { startActivity(settingsIntent) } }
@@ -2217,7 +2220,7 @@ class MainActivity : Activity() {
                     refreshNews(force = true)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
     }
 
@@ -2288,7 +2291,7 @@ class MainActivity : Activity() {
                     refreshTonight(force = true)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
     }
 
@@ -2307,7 +2310,7 @@ class MainActivity : Activity() {
                 refreshTonight(force = true)
             }
             .setPositiveButton(R.string.tonight_more) { _, _ -> panel.show() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
         if (titles.isEmpty()) {
             b.setMessage(text)
         } else {
@@ -2468,7 +2471,7 @@ class MainActivity : Activity() {
                     prefs.haEntities = all.map { it.id }.filter { it in chosen }
                     refreshHa(force = true)
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, backOneLevel)
                 .show()
         }
     }
@@ -2709,7 +2712,7 @@ class MainActivity : Activity() {
         val wrapper = FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
         dialog().setTitle(title).setView(wrapper)
             .setPositiveButton(android.R.string.ok) { _, _ -> onDone(input.text.toString()) }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel, backOneLevel)
             .show()
         input.requestFocus()
     }

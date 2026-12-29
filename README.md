@@ -44,8 +44,16 @@ recommendations, no accounts.
   adb shell settings put secure screensaver_components com.azura.tvlauncher/.SlideshowDream
   ```
 
-  It starts after the box's idle timeout (10 minutes by default). To go back to Google's
-  Ambient Mode: `adb shell settings put secure screensaver_components com.google.android.apps.tv.dreamx/.service.Backdrop`
+  It starts after the box's idle timeout (10 minutes by default). To be able to go back, note
+  what the box uses first, since the name of Google's own screensaver differs between devices
+  (on the Google TV Streamer it is not the `dreamx` component older guides give):
+
+  ```bash
+  adb shell settings get secure screensaver_components
+  ```
+
+  and put that value back with `settings put secure screensaver_components <value>`. The box's
+  own Settings › System › Ambient mode (or Screensaver) screen restores it too.
 - Cielo mini-split control: a card next to the clock with power, temperature up/down, a cool/heat
   toggle (Cielo's API silently ignores "auto" on Breez units, so it isn't offered) and fan speed, plus room temperature and humidity. With several units, press the unit's name to
   switch between them; the launcher remembers the last one shown. Uses Cielo's official Connect API: get an API
