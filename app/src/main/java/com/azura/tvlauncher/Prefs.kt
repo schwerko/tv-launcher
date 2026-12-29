@@ -14,6 +14,29 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("pinned", emptySet())?.toSet() ?: emptySet()
         set(value) = sp.edit().putStringSet("pinned", value.toSet()).apply()
 
+    /** Everything a backup may carry (see [Backup]); keys and tokens are not among it. */
+    fun exportBackup(version: String): String = Backup.export(sp.all, version)
+
+    /** Writes the checked settings of a backup over the current ones; settings it lacks stay. */
+    fun restoreBackup(values: Map<String, Any>) {
+        val e = sp.edit()
+        for ((key, value) in values) when (value) {
+            is String -> e.putString(key, value)
+            is Boolean -> e.putBoolean(key, value)
+            is Set<*> -> e.putStringSet(key, value.filterIsInstance<String>().toSet())
+        }
+        // Older versions read the calendar addresses from "ics"; keep the two in step.
+        (values["calendars"] as? String)?.let { c -> e.putString("ics", Calendars.fromJson(c).joinToString(" ") { it.url }) }
+        // A background that needs a key this TV doesn't have would only show an error.
+        if (values["wallpaper"] == WallpaperService.UNSPLASH && unsplashKey.isBlank()) e.putString("wallpaper", WallpaperService.COMMONS)
+        e.apply()
+    }
+
+    /** The home grid's order and folders (HomeLayout JSON); empty until the user rearranges something. */
+    var layout: String
+        get() = sp.getString("layout", "") ?: ""
+        set(value) = sp.edit().putString("layout", value).apply()
+
     /** Empty means "use WeatherService.defaultCity()" (derived from the box's time zone). */
     var city: String
         get() = sp.getString("city", "") ?: ""
@@ -31,6 +54,28 @@ class Prefs(context: Context) {
             if (it == WallpaperService.LEGACY_BING) WallpaperService.COMMONS else it
         }
         set(value) = sp.edit().putString("wallpaper", value.trim()).apply()
+
+    /** The viewer's own TMDB key or read-access token, for the trial "new and coming up" row. Never in backups. */
+    var tmdbKey: String
+        get() = sp.getString("tmdb_key", "") ?: ""
+        set(value) = sp.edit().putString("tmdb_key", value.trim()).apply()
+
+    var releasesEnabled: Boolean
+        get() = sp.getBoolean("releases_enabled", true)
+        set(value) = sp.edit().putBoolean("releases_enabled", value).apply()
+
+    /** The last row fetched (see [Releases.toJson]) and the day it was fetched, so the row is there at once. */
+    var releasesCache: String
+        get() = sp.getString("releases_cache", "") ?: ""
+        set(value) = sp.edit().putString("releases_cache", value).apply()
+
+    var releasesDate: String
+        get() = sp.getString("releases_date", "") ?: ""
+        set(value) = sp.edit().putString("releases_date", value).apply()
+
+    /** For testing against a stand-in server; read in debug builds only. */
+    val tmdbApiOverride: String get() = sp.getString("tmdb_api", "") ?: ""
+    val tmdbImagesOverride: String get() = sp.getString("tmdb_images", "") ?: ""
 
     /** Unsplash API access key (unsplash.com/developers), for the Unsplash background source. */
     var unsplashKey: String
@@ -56,6 +101,16 @@ class Prefs(context: Context) {
     var homeWanted: Boolean
         get() = sp.getBoolean("home_wanted", false)
         set(value) = sp.edit().putBoolean("home_wanted", value).apply()
+
+    /** True once the Support button has been put away from the home screen (it stays under Settings). */
+    var supportTucked: Boolean
+        get() = sp.getBoolean("support_tucked", false)
+        set(value) = sp.edit().putBoolean("support_tucked", value).apply()
+
+    /** True once someone who bought the app has been thanked and told it is now free. */
+    var thanksShown: Boolean
+        get() = sp.getBoolean("thanks_shown", false)
+        set(value) = sp.edit().putBoolean("thanks_shown", value).apply()
 
     /** True once the first launch is over (named after the hint that versions up to 1.7 showed). */
     var hintShown: Boolean
@@ -92,10 +147,19 @@ class Prefs(context: Context) {
         get() = sp.getString("claude_key", "") ?: ""
         set(value) = sp.edit().putString("claude_key", value.trim()).apply()
 
-    /** Private iCal/ICS feed URL (Google Calendar "secret address", Outlook "published ICS"). */
-    var icsUrl: String
-        get() = sp.getString("ics", "") ?: ""
-        set(value) = sp.edit().putString("ics", value.trim()).apply()
+    /**
+     * Calendar feeds (Google Calendar "secret address", Outlook "published ICS"), each with a name
+     * and colour. Versions before 2.0 kept only the addresses, under "ics"; that key is still
+     * written so the two always agree.
+     */
+    var calendars: List<Cal>
+        get() = sp.getString("calendars", null)?.let { Calendars.fromJson(it) }
+            ?: Calendars.parse(sp.getString("ics", "") ?: "", emptyList())
+        set(value) = sp.edit().putString("calendars", Calendars.toJson(value))
+            .putString("ics", value.joinToString(" ") { it.url }).apply()
+
+    /** The feed addresses alone, separated by spaces. */
+    val icsUrl: String get() = calendars.joinToString(" ") { it.url }
 
     /** RSS/Atom feed URLs for the headlines row, separated by whitespace. */
     var newsUrls: String
@@ -137,6 +201,11 @@ class Prefs(context: Context) {
     var tonightTitles: List<String>
         get() = (sp.getString("tonight_titles", "") ?: "").split('|').map { it.trim() }.filter { it.isNotBlank() }
         set(value) = sp.edit().putString("tonight_titles", value.joinToString("|")).apply()
+
+    /** How see-through the cards are: "standard", "glass" or "clear". */
+    var cardStyle: String
+        get() = sp.getString("card_style", "standard") ?: "standard"
+        set(value) = sp.edit().putString("card_style", value).apply()
 
     /** Home-screen theme: "photo" (background photos, blue accent) or "dark" (black, grey, white). */
     var theme: String

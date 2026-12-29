@@ -43,4 +43,40 @@
         <item name="tlTextPrimary">#FFFFFFFF</item>
         <item name="tlTextSecondary">#FF9E9E9E</item>
     </style>
+
+    <!-- Card transparency (Settings › Cards), laid over either theme: the same colours, let through
+         more of the background photo. "More" is glass; "Clear" leaves little more than the text. -->
+    <style name="GlassMore">
+        <item name="tlTile">#99262930</item>
+        <item name="tlChipRest">#4D262930</item>
+        <item name="tlCard">#8C262930</item>
+        <item name="tlCardGlass">#66262930</item>
+        <item name="tlCardGlassFocused">#CC262930</item>
+    </style>
+
+    <style name="GlassClear">
+        <item name="tlTile">#59262930</item>
+        <item name="tlChipRest">#26262930</item>
+        <item name="tlCard">#47262930</item>
+        <item name="tlCardGlass">#2E262930</item>
+        <item name="tlCardGlassFocused">#A6262930</item>
+    </style>
+
+    <style name="GlassMoreDark">
+        <item name="tlTile">#991C1C1C</item>
+        <item name="tlChipRest">#59181818</item>
+        <item name="tlCard">#8C141414</item>
+        <item name="tlCardGlass">#66181818</item>
+        <item name="tlCardGlassFocused">#CC262626</item>
+        <item name="tlButtonRest">#99242424</item>
+    </style>
+
+    <style name="GlassClearDark">
+        <item name="tlTile">#591C1C1C</item>
+        <item name="tlChipRest">#2E181818</item>
+        <item name="tlCard">#47141414</item>
+        <item name="tlCardGlass">#2E181818</item>
+        <item name="tlCardGlassFocused">#A6262626</item>
+        <item name="tlButtonRest">#59242424</item>
+    </style>
 </resources>

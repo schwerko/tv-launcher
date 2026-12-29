@@ -267,7 +267,7 @@ class AskDialog(
 
     private fun launch(svc: Service, url: String, title: String) {
         try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(svc.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            activity.startActivity(titleIntent(url, svc.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             searchYouTube(title)
         }
@@ -284,6 +284,19 @@ class AskDialog(
 
     companion object {
         const val SPEECH_REQUEST = 4711
+
+        /**
+         * A link into a streaming app. Netflix's TV app only follows a link that says where it
+         * came from: without the "source" extra (the text "30", as its TV partners send) it opens
+         * at its front page instead of the title.
+         */
+        fun titleIntent(url: String, packageName: String): Intent =
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName).apply {
+                if (packageName == "com.netflix.ninja") {
+                    setClassName(packageName, "com.netflix.ninja.MainActivity")
+                    putExtra("source", "30")
+                }
+            }
 
         /** Google TV's own voice input first (avoids the "complete action using" chooser), else any. */
         fun speechIntents(): List<Intent> = listOf("com.google.android.katniss", null).map { pkg ->

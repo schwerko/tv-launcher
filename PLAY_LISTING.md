@@ -17,7 +17,7 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > TV Launcher replaces the busy Google TV home with one calm screen: every installed app in a grid, the time and date, the weather, the next things on your calendar, and optional cards for what's on tonight, the news, what's playing and your smart home. Two looks: colour photos, or a Dark theme with the same photos in black and white. No recommendations, no ads, no accounts, no tracking.
 >
 > WHAT YOU GET
-> • All apps in one grid, sorted A–Z, using each app's TV banner. Pin favourites to the top, hide the ones you never use.
+> • All apps in one grid, using each app's TV banner. Put them in your own order, group them in folders, hide the ones you never use.
 > • Clock and date, in the TV's own 12/24-hour format.
 > • Weather from Open-Meteo for any city you type (starts with the city of your time zone).
 > • Calendar cards: paste the private ICS link of a Google, Outlook or iCloud calendar and see the next 7 days in a row you scroll through; press a card for the details. Several feeds are merged.
@@ -42,6 +42,22 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > No computer needed. The welcome guide helps you switch on the Home button option, and Home then opens TV Launcher. It uses Android's AccessibilityService API for this one purpose: noticing the Home button and the TV's own home screen. It does not read the screen, and no key press is stored or sent. The option is off until you agree to it, and without it TV Launcher works as a normal app. If you prefer, it can also be set up from a computer with adb. Changed your mind? Settings › "Return to Google TV" takes you back.
 >
 > Made for Android TV and Google TV (Android 8.0 or later) and the remote's D-pad. It also installs on phones and tablets, where it works as a simple kiosk-style front screen.
+
+**For the free launch of 2.0** (use only once the price is set to Free):
+
+- Short description (80 max): `Free, ad-free Google TV home: your apps, weather, calendar and smart home.`
+- Add as the second paragraph of the full description:
+
+> FREE, NO ADS, NOTHING TO UNLOCK
+> TV Launcher is free. There are no ads, no accounts and no paid extras. If you like it, Settings has an optional "Support this app" screen for a voluntary tip; tipping changes nothing in the app.
+
+- Data safety: unchanged (a tip page is an external website the user opens on their phone; the app sends it nothing).
+
+**Release notes, 2.0.0** (500 max):
+
+> • New: put your apps in your own order, and group them in folders
+> • New: give each calendar a name and colour, and open the full week at a glance
+> • New: back up this TV's setup to your phone and restore it later or on another TV (keys are never included)
 
 **Release notes, 1.8.0** (500 max):
 

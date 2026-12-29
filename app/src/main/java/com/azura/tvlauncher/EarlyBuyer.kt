@@ -8,9 +8,10 @@ import android.content.Context
  * an app to ask "did this account buy me back when I cost money", so the app notes it itself.
  * The note stays on the device (see data_extraction_rules.xml) and is never sent anywhere.
  *
- * Every version that calls [mark] treats whoever runs it as a buyer. Such a version must
- * therefore never be the newest one in the store once the app can be had without paying:
- * the first version that stops calling [mark] has to be live before any change of price.
+ * Version 1.8, the last one sold for a price, called [mark] on every start. From 2.0 the app is
+ * free and nothing calls it any more: a version that marks must never be the newest one in the
+ * store once the app can be had without paying, or every free download would count as a buyer.
+ * 2.0 only reads the note, to thank the people who paid.
  */
 object EarlyBuyer {
     private const val FILE = "license"

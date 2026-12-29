@@ -17,6 +17,13 @@ val keystoreProps = Properties().apply {
 }
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { file(it).exists() } == true
 
+val tmdbTrial = (project.findProperty("tmdb") ?: "false").toString() == "true"
+gradle.taskGraph.whenReady {
+    if (tmdbTrial && allTasks.any { it.project == project && (it.name == "bundleRelease" || it.name == "bundleDebug" || it.name.endsWith("Bundle")) }) {
+        throw GradleException("-Ptmdb=true is for a trial APK only. A bundle goes to Google Play and must not contain the TMDB row.")
+    }
+}
+
 android {
     namespace = "com.azura.tvlauncher"
     compileSdk = 36
@@ -25,12 +32,17 @@ android {
         applicationId = "com.azura.tvlauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.8.0"
+        versionCode = 21
+        versionName = "2.0.0"
 
         // Phones and tablets are supported too (the launcher works as a kiosk-style home screen
         // there), so Android TV is optional by default. `-PtvOnly=true` builds a TV-only bundle.
         manifestPlaceholders["leanbackRequired"] = (project.findProperty("tvOnly") ?: "false").toString()
+
+        // The "new and coming up" row (Releases.kt) uses TMDB's API, which is free for non-commercial
+        // use only. It is a trial for the developer's own TV until TMDB agrees in writing, so it is
+        // off unless asked for with -Ptmdb=true, and a bundle (what goes to Google Play) refuses it.
+        buildConfigField("boolean", "TMDB_TRIAL", tmdbTrial.toString())
     }
 
     signingConfigs {

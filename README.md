@@ -8,13 +8,21 @@ recommendations, no accounts.
 
 - All apps in a grid, sorted A–Z, using each app's TV banner (falls back to its icon).
 - D-pad navigation with a highlight ring and scale-up on focus.
-- Long-press (or the Menu button) on an app: pin to top, hide, app info, uninstall. Settings ›
-  "Choose apps to show" is a checklist of every installed app for hiding many at once.
+- Your own order and folders (2.0): long-press (or the Menu button) on a tile and choose Move, then
+  use the arrow keys and press OK to put it down; "Move to the front" does the common case in one
+  step. "Add to a folder" groups apps under one tile that shows what is inside; long-press a folder
+  to move, rename or remove it. New apps join at the end. The same menu hides an app, opens its
+  info page or uninstalls it. Settings › "Choose apps to show" is a checklist for hiding many at once.
 - Clock and date, respecting the box's 12/24-hour setting.
 - Weather from Open-Meteo (free, no key) for a city you type in Settings; until you do, it uses
   the city of the box's time zone (e.g. "America/Phoenix" → Phoenix). Nothing about the box's
   network or location is sent anywhere. Today's sunrise and sunset for that city are shown
   under the conditions.
+- Calendars with a name and colour each (2.0): on the phone setup page write one calendar per
+  line, a short name and then its link ("Mia https://…"); each gets a colour, shown as a dot on its
+  event cards, and the name is printed beside the day. The last card of the row, and the "Full week"
+  button on an event's details, open the week at a glance: seven columns from today, each event a
+  chip in its calendar's colour. The home screen itself keeps the one slim row.
 - Calendar: paste one or more private ICS feed URLs, separated by spaces (Google Calendar:
   Settings → the calendar → "Secret address in iCal format", one per calendar; Outlook:
   Settings → Calendar → Shared calendars → Publish → ICS link). Shows one card per event for the
@@ -279,23 +287,36 @@ Focus the **Settings** button at the top right and press OK:
 
 - Weather location: a city name, or blank for the city of the box's time zone.
 - Temperature unit: toggles °C / °F (starts with the one your region uses).
-- Calendar feed: paste your ICS URL (typing on a TV is slow: use "Set up from your phone…"
-  below, the remote app's keyboard, or `adb shell input text '...'` while the field is focused).
+- Calendars: add, name, recolour or remove calendar links (long links are easier from "Set up
+  from your phone…" below).
 - News (opens in YouTube): tick well-known sources or paste RSS/Atom URLs or YouTube channel links.
 - Tonight interests: what you like to watch, for the daily picks.
 - Home Assistant: server address, access token, and which entities to show.
 - What's on tonight card: on or off (needs a Gemini or Claude key).
 - Theme: Photo or Dark.
+- Cards and app tiles: Standard, Glass or Clear, for how much of the background photo shows through the
+  cards and the app tiles (the highlighted one is always solid)
+  (the two see-through levels also lighten the shading over the photo a little).
 - Background: plain dark, daily photos from Wikimedia Commons, Unsplash (asks for your access
   key), or your own image URLs (shown in black and white with the Dark theme).
 - Ask uses / Gemini key / Claude key: pick the model and paste its key.
 - Cielo AC: paste the API key (changing it forgets the old token and unit).
 - Mitsubishi Comfort AC: sign in once to set up units, find them on the network again, or forget them.
 - Set up from your phone…: the QR-code page for pasting links and keys from a phone.
+- Back up or restore (from your phone)…: the same page has "Download backup" and "Restore". A backup
+  holds the app order, folders, hidden apps, city, unit, theme, background, news sources, calendars
+  and the Home Assistant address and entities. It never holds keys, tokens or passwords.
 - Show hidden apps: unhides everything you've hidden.
 - Home button opens this launcher: on or off (only on TVs whose own home screen is switched on).
 - Welcome guide: the first-launch questions again (city, °F/°C, background, apps, Home button).
-- Privacy policy: a summary and the address of the full text.
+- ♥ Support this app…: a QR code to the tip page (`Support.URL`, ko-fi.com/schwerko). Tips are voluntary and unlock nothing.
+  It heads the Settings list (the list still opens on the first real setting), and a small "Support" button sits to the
+  right of Settings on the home screen. Nothing pops up or reminds. Pressing "I sent a tip" or "Put away" (open to
+  everyone; the app cannot tell whether anyone tipped) removes the home button for good and moves the entry to the end
+  of Settings. People who bought the app when it was paid never get the home button.
+- New and coming up (trial builds only, see NEXT_STEPS.md §6b): recent films and new series on the streaming apps
+  that are installed, from TMDB with your own TMDB key. Not in the Google Play version.
+- About, credits and privacy: the version, the data credits (Open-Meteo, Wikimedia Commons, Unsplash) and the privacy summary.
 - Android settings: shortcut into system settings.
 - Choose default launcher: Android's launcher picker, with the computer steps Google TV needs first.
 - Return to Google TV: the way back to the TV's own home screen. If it was disabled, this opens

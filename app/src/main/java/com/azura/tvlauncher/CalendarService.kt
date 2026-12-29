@@ -30,6 +30,8 @@ object CalendarService {
         val end: ZonedDateTime? = null,
         val location: String = "",
         val description: String = "",
+        /** The address of the feed it came from. */
+        val source: String = "",
     )
 
     /** [complete] is false when at least one of several feeds could not be read. */
@@ -39,16 +41,38 @@ object CalendarService {
     suspend fun upcoming(urls: List<String>, days: Long = 7, max: Int = 4): Agenda? =
         withContext(Dispatchers.IO) {
             val now = ZonedDateTime.now()
-            val results = urls.map { url -> runCatching { parse(Net.get(url), now, days) } }
+            val results = urls.map { url -> runCatching { parse(Net.get(url), now, days).map { it.copy(source = url) } } }
             if (results.none { it.isSuccess }) return@withContext null
             val events = merge(results.mapNotNull { it.getOrNull() }).take(max)
             Agenda(events, complete = results.all { it.isSuccess })
         }
 
-    /** One list in time order; a meeting that sits in several calendars is shown once. */
+    /**
+     * One list in time order; a meeting that sits in several calendars is shown once, as the
+     * calendar that comes first in the list of feeds.
+     */
     fun merge(feeds: List<List<Event>>): List<Event> =
         feeds.flatten().sortedBy { it.start }
             .distinctBy { listOf(it.start.toInstant(), it.end?.toInstant(), it.allDay, it.title.trim().lowercase()) }
+
+    /**
+     * The events of each of [days] days from [today] on. Something that lasts several days is
+     * listed on each of them; what began before [today] and is still going on starts there.
+     */
+    fun byDay(events: List<Event>, today: LocalDate, days: Int): List<List<Event>> = (0 until days).map { i ->
+        val day = today.plusDays(i.toLong())
+        events.filter { e ->
+            val first = e.start.toLocalDate()
+            val end = e.end
+            val last = when {
+                end == null -> first
+                // An end at midnight (always so for all-day events) belongs to the day before.
+                end.toLocalTime() == java.time.LocalTime.MIDNIGHT && end.toLocalDate() > first -> end.toLocalDate().minusDays(1)
+                else -> end.toLocalDate()
+            }
+            day in first..last
+        }
+    }
 
     /** A property's parameters and value. */
     private class Prop(val params: Map<String, String>, val value: String)

@@ -39,13 +39,13 @@ The Ask panel has a **Speak** button. Only while you have pressed it does the ap
 Stored in the app's private storage, readable only by the app:
 
 - the weather city and °C/°F choice;
-- calendar feed addresses and news feed addresses;
+- calendar feed addresses with the names and colours you gave them, and news feed addresses;
 - API keys for Gemini, Anthropic, Cielo and Unsplash, and the Cielo access token;
 - the Home Assistant address, access token and chosen entities;
 - the Mitsubishi Comfort account email and sign-in (refresh) token, and each indoor unit's name, local-control key (if any) and network address (not the account password);
 - the day's "What's on tonight" lines and the interests you ticked;
 - a cache of news thumbnails and the last headlines of each source;
-- which apps you hid or pinned, and the last air-conditioner unit shown;
+- which apps you hid, the order and folders you arranged them in, and the last air-conditioner unit shown;
 - the app version and date this copy was first used while the app was a paid download (so a later version can recognise early buyers);
 - a cache of downloaded background images.
 
@@ -68,6 +68,14 @@ Android's own warning says the app can collect text you type; Android shows it f
 ## Set up from your phone (local page)
 
 Settings › "Set up from your phone…" starts a small web page served by the app itself, at the TV's own address on your home network (for example `http://192.168.1.50:8765/`), so links and keys can be pasted from a phone instead of typed with the remote. It runs only while that screen is open on the TV, accepts connections only from your local network, needs the 4-digit code shown on the TV to show or save anything, and never displays keys already stored (after the code, it does show your other current settings, such as calendar links, so you can edit them). Values travel directly from the phone to the TV over your own network; no internet service is involved. The developer cannot reach the page.
+
+## Backups (to your phone)
+
+The setup page above can hand your phone a backup file of how the launcher is arranged, and take one back. The file goes directly from the TV to the phone over your home network, only after the 4-digit code, and nowhere else. It contains the app order and folders, hidden apps, weather city and unit, theme, background choice, news sources, your calendar links with their names and colours, and the Home Assistant address and chosen entities. It never contains API keys, access tokens, passwords, or the Mitsubishi account details. Because it holds your private calendar links, keep the file to yourself.
+
+## Tips
+
+The app is free. Settings may show a "Support this app" screen with a QR code to a tip page on another website. Opening it is your choice and happens on your phone; the app sends that website nothing, and it does not know or record whether you tipped. A tip unlocks nothing.
 
 ## Installed apps
 

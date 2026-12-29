@@ -66,6 +66,8 @@ class MainActivity : Activity() {
     private lateinit var sunTimes: TextView
     private lateinit var newsScroll: View
     private lateinit var newsRow: LinearLayout
+    private lateinit var releasesBlock: View
+    private lateinit var releasesRow: LinearLayout
     private lateinit var haScroll: View
     private lateinit var haRow: LinearLayout
     private lateinit var tonightCard: View
@@ -73,15 +75,20 @@ class MainActivity : Activity() {
     private lateinit var agendaRow: LinearLayout
     private lateinit var agendaStatus: TextView
     private lateinit var settingsButton: TextView
+    private lateinit var supportButton: TextView
     private lateinit var wallpaperCredit: TextView
 
     private var allApps: List<AppInfo> = emptyList()
+    private var settingsPosition = 0
+    private var homeLayout: List<Entry> = emptyList()
     private var lastWeatherAt = 0L
     private var weatherShown = false
     private var lastAgendaAt = 0L
     private var agendaEvents: List<CalendarService.Event>? = null
     private var agendaDay: LocalDate? = null
     private var lastNewsAt = 0L
+    private var lastReleasesAt = 0L
+    private var releasesBusy = false
     private var lastTonightAt = 0L
     private var tonightBusy = false
 
@@ -181,9 +188,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
-        EarlyBuyer.mark(this)
         // The theme has to be chosen before any view is created.
         if (isDark) setTheme(R.style.Theme_Launcher_Dark)
+        // See-through cards are the same theme with thinner colours laid over it.
+        when (prefs.cardStyle) {
+            CARDS_GLASS -> theme.applyStyle(if (isDark) R.style.GlassMoreDark else R.style.GlassMore, true)
+            CARDS_CLEAR -> theme.applyStyle(if (isDark) R.style.GlassClearDark else R.style.GlassClear, true)
+        }
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -195,6 +206,8 @@ class MainActivity : Activity() {
         sunTimes = findViewById(R.id.sunTimes)
         newsScroll = findViewById(R.id.newsScroll)
         newsRow = findViewById(R.id.newsRow)
+        releasesBlock = findViewById(R.id.releasesBlock)
+        releasesRow = findViewById(R.id.releasesRow)
         haScroll = findViewById(R.id.haScroll)
         haRow = findViewById(R.id.haRow)
         tonightCard = findViewById(R.id.tonightCard)
@@ -211,7 +224,8 @@ class MainActivity : Activity() {
             weatherTemp.setLayerType(View.LAYER_TYPE_HARDWARE, grey)
         }
 
-        adapter = AppAdapter(onClick = ::launchApp, onLongClick = ::showAppOptions)
+        adapter = AppAdapter(onClick = ::openTile, onLongClick = ::showTileOptions,
+            restAlpha = when (prefs.cardStyle) { CARDS_GLASS -> TILE_GLASS; CARDS_CLEAR -> TILE_CLEAR; else -> 255 })
         grid.layoutManager = GridLayoutManager(this, spanCount())
         grid.adapter = adapter
         // The grid sits in the page's NestedScrollView and shows all its rows; the page scrolls instead.
@@ -220,7 +234,19 @@ class MainActivity : Activity() {
         grid.isNestedScrollingEnabled = false
         grid.itemAnimator = null
 
-        settingsButton.setOnClickListener { showSettings() }
+        // With "Support this app" on top, the list still opens on the first real setting.
+        settingsButton.setOnClickListener { settingsPosition = if (supportOnTop()) 1 else 0; showSettings() }
+        supportButton = findViewById(R.id.supportButton)
+        supportButton.setOnClickListener { showSupport() }
+        // Left from Ask stays put, instead of dropping into whichever tile lies below and to the left.
+        findViewById<View>(R.id.askButton).nextFocusLeftId = R.id.askButton
+        supportButton.setOnFocusChangeListener { v, focused ->
+            val scale = if (focused) 1.08f else 1f
+            v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+        }
+        // Shown until someone puts it away; people who paid for the app are never asked on the home screen.
+        supportButton.visibility =
+            if (Support.URL.isNotBlank() && !prefs.supportTucked && EarlyBuyer.markedBy(this) == null) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.askButton).apply {
             setOnClickListener { openAsk() }
             setOnFocusChangeListener { v, focused ->
@@ -253,9 +279,7 @@ class MainActivity : Activity() {
         // From Android 13 the system routes Back through this callback instead of onBackPressed()
         // once the app targets 33+ (and predictive back is on by default when targeting 36).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-                focusFirstTile()
-            }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { onBack() }
         }
 
         // The header stays fixed; when focus returns to it, bring the rows back to the top.
@@ -263,7 +287,10 @@ class MainActivity : Activity() {
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             var v: View? = now
             while (v != null && v !== page) v = v.parent as? View
-            if (now != null && v == null) (page as androidx.core.widget.NestedScrollView).smoothScrollTo(0, 0)
+            val scroller = page as androidx.core.widget.NestedScrollView
+            if (now != null && v == null) scroller.smoothScrollTo(0, 0)
+            // After the scroll view's own adjustment, which stops as soon as the item touches the edge.
+            else if (now != null) scroller.post { settle(scroller, now) }
         }
 
         loadApps()
@@ -282,6 +309,12 @@ class MainActivity : Activity() {
             firstLaunch -> showGuide(GUIDE_WELCOME)
             // People who already used the app before this option existed hear about it once.
             !prefs.homeOffered && homeButtonUseful() && !HomeButton.isRunning(this) -> showHomeButtonOffer()
+            // Once, for the people who paid for the app before it became free.
+            !prefs.thanksShown && EarlyBuyer.markedBy(this) != null -> {
+                prefs.thanksShown = true
+                dialog().setTitle(R.string.thanks_title).setMessage(R.string.thanks_body)
+                    .setPositiveButton(android.R.string.ok, null).show()
+            }
         }
     }
 
@@ -330,8 +363,11 @@ class MainActivity : Activity() {
     /** The launcher is home: Back should not close it (pre-33 path; see onCreate for 33+). */
     @Deprecated("Deprecated in Java")
     @Suppress("GestureBackNavigation")
-    override fun onBackPressed() {
-        focusFirstTile()
+    override fun onBackPressed() = onBack()
+
+    /** Back puts down a tile that is being moved; otherwise it returns to the first tile. */
+    private fun onBack() {
+        if (movingKey != null) endMove() else focusFirstTile()
     }
 
     private fun focusFirstTile() {
@@ -340,7 +376,7 @@ class MainActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
-            (currentFocus?.tag as? AppInfo)?.let { showAppOptions(it); return true }
+            (currentFocus?.tag as? Tile)?.let { showTileOptions(it); return true }
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -362,15 +398,179 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun applyFilter() {
+    /** The saved order, or before anything was rearranged: the apps once pinned, then the rest by name. */
+    private fun savedLayout(): List<Entry> = prefs.layout.takeIf { it.isNotBlank() }?.let { HomeLayout.parse(it) }
+        ?: allApps.filter { it.packageName in prefs.pinned }.map { Entry.App(it.packageName) }
+
+    private fun shown(e: Entry): Boolean = when (e) {
+        is Entry.App -> e.pkg !in prefs.hidden
+        is Entry.Group -> e.folder.apps.any { it !in prefs.hidden }
+    }
+
+    /** Redraws the grid; [focusKey] names the tile that should have the highlight afterwards. */
+    private fun applyFilter(focusKey: String? = null) {
+        // An unfinished scan must not be taken for "everything was uninstalled".
+        if (allApps.isEmpty()) return
+        val byPackage = allApps.associateBy { it.packageName }
         val hidden = prefs.hidden
-        val pinned = prefs.pinned
-        val visible = allApps.filter { it.packageName !in hidden }
-            .sortedWith(compareBy<AppInfo> { it.packageName !in pinned }.thenBy { it.label.lowercase() })
-        val focusInGrid = currentFocus?.let { grid.findContainingItemView(it) != null } ?: false
-        adapter.submitList(visible) {
-            if (!focusInGrid) grid.post { (grid.getChildAt(0) ?: grid).requestFocus() }
+        homeLayout = HomeLayout.sync(savedLayout(), allApps.map { it.packageName })
+        val tiles = homeLayout.filter(::shown).mapNotNull { e ->
+            when (e) {
+                is Entry.App -> byPackage[e.pkg]?.let { Tile.App(it) }
+                is Entry.Group -> Tile.Group(e.folder.id, e.folder.name, e.folder.apps.filter { it !in hidden }.mapNotNull { byPackage[it] })
+            }
         }
+        val focusInGrid = currentFocus?.let { grid.findContainingItemView(it) != null } ?: false
+        adapter.submitList(tiles) {
+            grid.post {
+                val wanted = focusKey?.let { key -> tiles.indexOfFirst { it.key == key } }?.takeIf { it >= 0 }
+                when {
+                    wanted != null -> grid.layoutManager?.findViewByPosition(wanted)?.requestFocus()
+                    !focusInGrid -> (grid.getChildAt(0) ?: grid).requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun changeLayout(next: List<Entry>, focusKey: String? = null) {
+        if (allApps.isEmpty()) return
+        prefs.layout = HomeLayout.toJson(next)
+        applyFilter(focusKey)
+    }
+
+    private fun entryOf(tile: Tile): Entry? = homeLayout.firstOrNull { e ->
+        when (tile) {
+            is Tile.App -> e is Entry.App && e.pkg == tile.app.packageName
+            is Tile.Group -> e is Entry.Group && e.folder.id == tile.id
+        }
+    }
+
+    private fun openTile(tile: Tile) = when (tile) {
+        is Tile.App -> launchApp(tile.app)
+        is Tile.Group -> showFolder(tile)
+    }
+
+    // ---- moving tiles ---------------------------------------------------------------------
+
+    /** The tile being moved with the arrow keys, by its key; null when not moving. */
+    private var movingKey: String? = null
+    private var swallowKeyUp = 0
+
+    private fun startMove(tile: Tile) {
+        movingKey = tile.key
+        val name = when (tile) { is Tile.App -> tile.app.label; is Tile.Group -> tile.name }
+        findViewById<TextView>(R.id.appsHeader).apply {
+            text = getString(R.string.move_hint, name)
+            setTextColor(themeColor(R.attr.tlAccent))
+        }
+    }
+
+    private fun endMove() {
+        movingKey = null
+        findViewById<TextView>(R.id.appsHeader).apply {
+            setText(R.string.all_apps)
+            setTextColor(themeColor(R.attr.tlTextSecondary))
+        }
+    }
+
+    private fun moveBy(delta: Int) {
+        val key = movingKey ?: return
+        val tiles = adapter.currentList
+        val from = tiles.indexOfFirst { it.key == key }
+        if (from < 0) { endMove(); return }
+        val to = (from + delta).coerceIn(0, tiles.size - 1)
+        if (to != from) changeLayout(HomeLayout.move(homeLayout, ::shown, from, to), focusKey = key)
+    }
+
+    /** While a tile is being moved, the arrows move it and OK puts it down (Back too: see [onBack]). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == swallowKeyUp) { swallowKeyUp = 0; return true }
+        if (movingKey == null) return super.dispatchKeyEvent(event)
+        val span = (grid.layoutManager as GridLayoutManager).spanCount
+        val delta = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            KeyEvent.KEYCODE_DPAD_UP -> -span
+            KeyEvent.KEYCODE_DPAD_DOWN -> span
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> 0
+            // Everything else, Back included, takes its usual course.
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (delta != 0) moveBy(delta)
+            else if (event.repeatCount == 0) { endMove(); swallowKeyUp = event.keyCode }
+        }
+        return true
+    }
+
+    // ---- folders --------------------------------------------------------------------------
+
+    private var folderDialog: AlertDialog? = null
+
+    private fun showFolder(group: Tile.Group) {
+        val list = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, FOLDER_COLUMNS)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, 0)
+            clipToPadding = false
+            itemAnimator = null
+        }
+        val inside = AppAdapter(
+            onClick = { tile -> folderDialog?.dismiss(); openTile(tile) },
+            onLongClick = { tile -> (tile as? Tile.App)?.let { folderDialog?.dismiss(); showAppOptions(it.app, inFolder = true) } },
+        )
+        list.adapter = inside
+        inside.submitList(group.apps.map { Tile.App(it) })
+        folderDialog = dialog().setTitle(group.name).setView(list)
+            .setNegativeButton(R.string.phone_setup_close, null)
+            .setOnDismissListener { folderDialog = null }
+            .show()
+        list.post { list.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showFolderOptions(group: Tile.Group) {
+        val entry = entryOf(group) ?: return
+        val items = arrayOf(getString(R.string.move), getString(R.string.move_to_front),
+            getString(R.string.folder_rename), getString(R.string.folder_remove))
+        dialog().setTitle(group.name).setItems(items) { _, which ->
+            when (which) {
+                0 -> startMove(group)
+                1 -> changeLayout(HomeLayout.toFront(homeLayout, entry), focusKey = group.key)
+                2 -> promptName(getString(R.string.folder_rename), group.name) { name ->
+                    changeLayout(HomeLayout.rename(homeLayout, group.id, name), focusKey = group.key)
+                }
+                3 -> changeLayout(HomeLayout.dissolve(homeLayout, group.id), focusKey = group.apps.firstOrNull()?.packageName)
+            }
+        }.show()
+    }
+
+    private fun chooseFolder(app: AppInfo) {
+        val folders = homeLayout.filterIsInstance<Entry.Group>().map { it.folder }.filter { app.packageName !in it.apps }
+        val items = folders.map { it.name } + getString(R.string.folder_new)
+        dialog().setTitle(getString(R.string.folder_add_title, app.label)).setItems(items.toTypedArray()) { _, which ->
+            val folder = folders.getOrNull(which)
+            if (folder != null) {
+                changeLayout(HomeLayout.addToFolder(homeLayout, app.packageName, folder.id), focusKey = "folder:${folder.id}")
+            } else promptName(getString(R.string.folder_name_prompt), "") { name ->
+                val id = HomeLayout.newId(homeLayout)
+                changeLayout(HomeLayout.newFolder(homeLayout, app.packageName, id, name), focusKey = "folder:$id")
+            }
+        }.show()
+    }
+
+    /** A short name typed with the remote; an empty one is ignored. */
+    private fun promptName(title: String, current: String, onDone: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(current)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSelection(text.length)
+        }
+        dialog().setTitle(title).setView(padded(input))
+            .setPositiveButton(android.R.string.ok) { _, _ -> input.text.toString().trim().take(24).takeIf { it.isNotEmpty() }?.let(onDone) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        input.requestFocus()
     }
 
     private fun launchApp(app: AppInfo) {
@@ -391,30 +591,33 @@ class MainActivity : Activity() {
         Toast.makeText(this, getString(R.string.cannot_open, app.label), Toast.LENGTH_SHORT).show()
     }
 
-    private fun showAppOptions(app: AppInfo) {
-        val pinned = app.packageName in prefs.pinned
-        val items = arrayOf(
-            getString(if (pinned) R.string.unpin else R.string.pin),
-            getString(R.string.hide_app),
-            getString(R.string.app_info),
-            getString(R.string.uninstall),
+    private fun showTileOptions(tile: Tile) = when (tile) {
+        is Tile.App -> showAppOptions(tile.app, inFolder = false)
+        is Tile.Group -> showFolderOptions(tile)
+    }
+
+    private fun showAppOptions(app: AppInfo, inFolder: Boolean) {
+        val pkg = app.packageName
+        val items: List<Pair<String, () -> Unit>> = (if (inFolder) listOf<Pair<String, () -> Unit>>(
+            getString(R.string.folder_take_out) to { changeLayout(HomeLayout.removeFromFolder(homeLayout, pkg), focusKey = pkg) },
+            getString(R.string.folder_move_other) to { chooseFolder(app) },
+        ) else listOf<Pair<String, () -> Unit>>(
+            getString(R.string.move) to { startMove(Tile.App(app)) },
+            getString(R.string.move_to_front) to { changeLayout(HomeLayout.toFront(homeLayout, Entry.App(pkg)), focusKey = pkg) },
+            getString(R.string.folder_add) to { chooseFolder(app) },
+        )) + listOf<Pair<String, () -> Unit>>(
+            getString(R.string.hide_app) to {
+                prefs.hidden = prefs.hidden + pkg
+                applyFilter()
+            },
+            getString(R.string.app_info) to {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+            },
+            getString(R.string.uninstall) to { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) },
         )
-        dialog().setTitle(app.label).setItems(items) { _, which ->
-            when (which) {
-                0 -> {
-                    prefs.pinned = if (pinned) prefs.pinned - app.packageName else prefs.pinned + app.packageName
-                    applyFilter()
-                }
-                1 -> {
-                    prefs.hidden = prefs.hidden + app.packageName
-                    applyFilter()
-                }
-                2 -> startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
-                )
-                3 -> startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
-            }
-        }.show()
+        dialog().setTitle(app.label)
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .show()
     }
 
     // ---- settings -------------------------------------------------------------------------
@@ -428,7 +631,9 @@ class MainActivity : Activity() {
             WallpaperService.UNSPLASH -> getString(R.string.background_unsplash)
             else -> getString(R.string.background_custom)
         }
-        val items: List<Pair<String, () -> Unit>> = listOf<Pair<String, () -> Unit>>(
+        // The tip page heads the list until it is put away; after that it sits near the bottom.
+        val support: Pair<String, () -> Unit> = getString(R.string.setting_support) to { showSupport() }
+        val items: List<Pair<String, () -> Unit>> = listOfNotNull(if (supportOnTop()) support else null) + listOf<Pair<String, () -> Unit>>(
             getString(R.string.setting_city, city) to {
                 promptText(getString(R.string.city_prompt), prefs.city, getString(R.string.city_hint)) {
                     prefs.city = it
@@ -439,13 +644,22 @@ class MainActivity : Activity() {
                 prefs.fahrenheit = !prefs.fahrenheit
                 refreshWidgets(force = true)
             },
-            getString(R.string.setting_ics, if (prefs.icsUrl.isBlank()) getString(R.string.not_set) else getString(R.string.configured)) to {
-                promptText(getString(R.string.ics_prompt), prefs.icsUrl, "https://calendar.google.com/calendar/ical/.../basic.ics") {
-                    prefs.icsUrl = it
-                    refreshWidgets(force = true)
-                }
-            },
+            getString(R.string.setting_ics, prefs.calendars.size.let {
+                if (it == 0) getString(R.string.not_set) else resources.getQuantityString(R.plurals.cal_count, it, it)
+            }) to { showCalendarSettings() },
             getString(R.string.setting_news, newsSummary()) to { showNewsChooser() },
+        ) + listOfNotNull<Pair<String, () -> Unit>>(
+            if (BuildConfig.TMDB_TRIAL) getString(R.string.setting_releases, getString(when {
+                prefs.tmdbKey.isBlank() -> R.string.releases_needs_key
+                prefs.releasesEnabled -> R.string.releases_on
+                else -> R.string.releases_off
+            })) to {
+                if (prefs.tmdbKey.isBlank()) showPhoneSetup() else {
+                    prefs.releasesEnabled = !prefs.releasesEnabled
+                    refreshReleases(force = true)
+                }
+            } else null,
+        ) + listOf<Pair<String, () -> Unit>>(
             getString(R.string.setting_ha, if (prefs.haUrl.isBlank()) getString(R.string.not_set) else prefs.haUrl.removePrefix("http://").removePrefix("https://")) to {
                 showHaSettings()
             },
@@ -462,6 +676,11 @@ class MainActivity : Activity() {
                     if (it.length > 40) it.take(39) + "…" else it
                 }) to { showTonightInterests() },
             getString(R.string.setting_theme, getString(if (isDark) R.string.theme_dark else R.string.theme_photo)) to { showThemeChooser() },
+            getString(R.string.setting_cards, getString(when (prefs.cardStyle) {
+                CARDS_GLASS -> R.string.cards_glass_short
+                CARDS_CLEAR -> R.string.cards_clear_short
+                else -> R.string.cards_standard_short
+            })) to { showCardStyleChooser() },
             getString(R.string.setting_background, background) to { showBackgroundChooser() },
             getString(R.string.setting_assistant, if (prefs.assistant == "gemini") "Gemini (free)" else "Claude") to {
                 val choices = arrayOf(getString(R.string.assistant_gemini), getString(R.string.assistant_claude))
@@ -510,6 +729,7 @@ class MainActivity : Activity() {
                 applyFilter()
             },
             getString(R.string.setting_phone_setup) to { showPhoneSetup() },
+            getString(R.string.setting_backup) to { showPhoneSetup() },
             getString(R.string.setting_android) to { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }; Unit },
         ) + listOfNotNull<Pair<String, () -> Unit>>(
             if (homeButtonUseful() || HomeButton.isRunning(this)) {
@@ -523,15 +743,32 @@ class MainActivity : Activity() {
                 getString(R.string.setting_stock_home, stock.loadLabel(packageManager)) to { showStockHomeHelp(stock) }
             },
             getString(R.string.setting_guide) to { showGuide(GUIDE_WELCOME) },
-            getString(R.string.setting_privacy) to {
-                dialog().setTitle(R.string.setting_privacy).setMessage(R.string.privacy_body)
-                    .setPositiveButton(android.R.string.ok, null).show()
+            if (Support.URL.isNotBlank() && !supportOnTop()) support else null,
+            getString(R.string.setting_about) to {
+                dialog().setTitle(getString(R.string.about_title, getString(R.string.app_name), BuildConfig.VERSION_NAME))
+                    .setMessage(getString(R.string.about_credits) + (if (BuildConfig.TMDB_TRIAL) "\n" + Releases.NOTICE else "") + "\n\n" + getString(R.string.privacy_body))
+                    .setPositiveButton(android.R.string.ok, null)
+                    // The show is for everyone, tip or no tip, so it has a door of its own here.
+                    .setNeutralButton(R.string.about_show) { _, _ -> celebrate() }
+                    .show()
                 Unit
             },
         )
         dialog().setTitle(R.string.settings)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setItems(items.map { hearted(it.first) }.toTypedArray()) { _, which ->
+                settingsPosition = which
+                openFrom(::showSettings) { items[which].second() }
+            }
             .show()
+            // Coming back from a sub-menu, the list is where it was left.
+            .listView?.let { list ->
+                val position = settingsPosition.coerceIn(0, items.size - 1)
+                list.setSelection(position)
+                // Opened afresh with the tip page on top: highlight the first real setting, but keep the line above it in view.
+                if (position == 1 && supportOnTop()) list.post {
+                    list.setSelectionFromTop(1, list.getChildAt(0)?.height ?: 0)
+                }
+            }
     }
 
     /**
@@ -752,6 +989,130 @@ class MainActivity : Activity() {
         b.show()
     }
 
+    /** The tip page as a QR code. A tip is voluntary and changes nothing in the app. */
+    private fun showSupport() {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_phone_setup, null)
+        view.findViewById<ImageView>(R.id.setupQr).setImageBitmap(qrBitmap(Support.URL, 512))
+        view.findViewById<TextView>(R.id.setupText).setText(R.string.support_text)
+        view.findViewById<TextView>(R.id.setupAddress).text = Support.URL.removePrefix("https://")
+        view.findViewById<TextView>(R.id.setupCode).visibility = View.GONE
+        view.findViewById<TextView>(R.id.setupStatus).apply {
+            if (EarlyBuyer.markedBy(this@MainActivity) != null) setText(R.string.support_bought) else visibility = View.GONE
+        }
+        val b = dialog().setTitle(R.string.support_title).setView(view)
+            .setPositiveButton(R.string.phone_setup_close, null)
+            .setNeutralButton(R.string.support_sent) { _, _ -> tuckSupport(); celebrate() }
+        // Putting the button away is open to everyone, tip or no tip.
+        if (!prefs.supportTucked) b.setNegativeButton(R.string.support_hide) { _, _ ->
+            tuckSupport()
+            Toast.makeText(this, R.string.support_hidden, Toast.LENGTH_LONG).show()
+        }
+        b.show()
+    }
+
+    /**
+     * Brings the highlighted item fully into view with room to spare. Left to itself the page
+     * scrolls only until the item touches the edge, which cuts off its outline (it grows a little
+     * when highlighted) and its label at the bottom, and hides a row's heading at the top.
+     */
+    private fun settle(page: androidx.core.widget.NestedScrollView, focused: View) {
+        val content = page.getChildAt(0) ?: return
+        if (!focused.isAttachedToWindow || !focused.isFocused) return
+        val r = android.graphics.Rect()
+        focused.getDrawingRect(r)
+        page.offsetDescendantRectToMyCoords(focused, r)
+        val density = resources.displayMetrics.density
+        val top = r.top - (SETTLE_ABOVE_DP * density).toInt()
+        val bottom = r.bottom + (SETTLE_BELOW_DP * density).toInt()
+        val max = (content.bottom + page.paddingBottom - page.height).coerceAtLeast(0)
+        val target = when {
+            bottom - top > page.height -> r.top
+            top < page.scrollY -> top
+            bottom > page.scrollY + page.height -> bottom - page.height
+            else -> return
+        }.coerceIn(0, max)
+        if (target != page.scrollY) page.smoothScrollTo(0, target)
+    }
+
+    private fun supportOnTop() = Support.URL.isNotBlank() && !prefs.supportTucked
+
+    /** A leading heart is drawn in red; the rest of the line keeps the list's own colour. */
+    private fun hearted(label: String): CharSequence =
+        if (!label.startsWith("\u2665")) label
+        else android.text.SpannableString(label).apply {
+            setSpan(android.text.style.ForegroundColorSpan(0xFFE5484D.toInt()), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+    /** Moves the tip page out of the way for good: off the home screen and from the top of Settings to its end. */
+    private fun tuckSupport() {
+        prefs.supportTucked = true
+        if (supportButton.visibility != View.VISIBLE) return
+        if (supportButton.isFocused) settingsButton.requestFocus()
+        supportButton.visibility = View.GONE
+    }
+
+    /**
+     * The thank-you show, made from what is on this TV: its apps go up as fireworks, and the
+     * words name its city and how long the launcher has lived here. Any button ends it early.
+     */
+    private fun celebrate() {
+        val apps = adapter.currentList.flatMap { tile ->
+            when (tile) { is Tile.App -> listOf(tile.app); is Tile.Group -> tile.apps }
+        }
+        val installed = runCatching { packageManager.getPackageInfo(packageName, 0).firstInstallTime }.getOrDefault(0L)
+        val seed = installed xor apps.joinToString { it.packageName }.hashCode().toLong()
+        val show = ThanksView(this, apps.map { it.banner ?: it.icon }, seed)
+        val player = ThanksTune.Player(this)
+
+        val city = weatherDesc.text.toString().substringAfter("·", "").trim()
+        val days = if (installed > 0) ((System.currentTimeMillis() - installed) / 86_400_000L).toInt() else 0
+        val together = if (days < 1) getString(R.string.celebrate_day_one) else resources.getQuantityString(R.plurals.celebrate_days, days, days)
+        val lines = listOf(
+            Triple(getString(R.string.celebrate_title), 54f, 0xFFFFFFFF.toInt()),
+            Triple(if (city.isBlank()) getString(R.string.celebrate_from_tv) else getString(R.string.celebrate_from_city, city), 22f, 0xFFFFFFFF.toInt()),
+            Triple(together + " · " + resources.getQuantityString(R.plurals.celebrate_apps, apps.size, apps.size), 18f, 0xFFD0D0D0.toInt()),
+            Triple(getString(R.string.celebrate_body), 16f, 0xFFA8A8A8.toInt()),
+        )
+        val words = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM
+            setPadding(0, 0, 0, resources.displayMetrics.heightPixels / 7)
+            lines.forEachIndexed { i, (text, size, color) ->
+                addView(TextView(this@MainActivity).apply {
+                    this.text = text
+                    textSize = size
+                    setTextColor(color)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, if (i == 0) 0 else (6 * resources.displayMetrics.density).toInt(), 0, 0)
+                    // One line after another, while the first rockets are on their way up.
+                    alpha = 0f
+                    animate().alpha(1f).setStartDelay(500L + i * 700L).setDuration(600).start()
+                })
+            }
+        }
+        val content = FrameLayout(this).apply {
+            // Solid black: a see-through window would make the TV blend two full screens every frame.
+            setBackgroundColor(0xFF000000.toInt())
+            addView(show, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        val celebration = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        celebration.setContentView(content)
+        celebration.setOnKeyListener { d, _, event -> if (event.action == KeyEvent.ACTION_UP) d.dismiss(); true }
+        celebration.setOnDismissListener { player.stop() }
+        scope.launch {
+            // Each app rings its own bell as it bursts; the tune is worked out before the curtain goes up.
+            val notes = apps.take(ThanksView.MAX).map { ThanksTune.noteFor(it.packageName, seed) }.toIntArray()
+            val tune = withContext(Dispatchers.Default) {
+                ThanksTune.render(notes, key = Math.floorMod(seed, 5L).toInt() - 2, firstBurst = ThanksView.FIRST + ThanksView.RISE, beat = ThanksView.GAP)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            celebration.show()
+            player.start(tune)
+            handler.postDelayed({ if (celebration.isShowing && !isFinishing && !isDestroyed) celebration.dismiss() }, show.duration + 1500L)
+        }
+    }
+
     /** Checklist of every installed app; unticked ones are hidden from the grid. */
     private fun showAppChooser() {
         if (allApps.isEmpty()) return
@@ -780,7 +1141,8 @@ class MainActivity : Activity() {
             getString(R.string.background_unsplash),
             getString(R.string.background_custom),
         )
-        dialog().setTitle(R.string.setting_background_title).setItems(choices) { _, which ->
+        dialog().setTitle(R.string.setting_background_title).setOnCancelListener { showSettings() }.setItems(choices) { _, which ->
+            backTarget = ::showBackgroundChooser   // for the two choices that ask for more
             when (which) {
                 0 -> { prefs.wallpaper = WallpaperService.NONE; refreshWallpaper(force = true) }
                 1 -> { prefs.wallpaper = WallpaperService.COMMONS; refreshWallpaper(force = true) }
@@ -801,6 +1163,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            backTarget = null
         }.show()
     }
 
@@ -829,7 +1192,29 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun dialog() = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+    /** Where Back should lead from the next dialog that is built; see [openFrom]. */
+    private var backTarget: (() -> Unit)? = null
+
+    private fun dialog(): AlertDialog.Builder {
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        backTarget?.let { parent ->
+            backTarget = null
+            builder.setOnCancelListener { parent() }
+        }
+        return builder
+    }
+
+    /**
+     * Menus one level below Settings (calendars, background, Home Assistant, air conditioners) name
+     * Settings as their own way back, so that it also holds when Back reopens them from an item.
+     *
+     * Runs a menu item so that Back in the dialog it opens returns to the menu it came from
+     * ([parent] reopens that menu) instead of dropping all the way out to the home screen.
+     */
+    private fun openFrom(parent: () -> Unit, action: () -> Unit) {
+        backTarget = parent
+        try { action() } finally { backTarget = null }
+    }
 
     // ---- Set up from your phone -----------------------------------------------------------
 
@@ -846,7 +1231,7 @@ class MainActivity : Activity() {
             current = {
                 mapOf(
                     "city" to prefs.city,
-                    "ics" to prefs.icsUrl.split(Regex("[\\s,;]+")).filter { it.isNotBlank() }.joinToString("\n"),
+                    "ics" to Calendars.toText(prefs.calendars),
                     "news" to newsUrls().joinToString("\n"),
                     "wallpaper_urls" to prefs.wallpaper.takeUnless { it == WallpaperService.COMMONS || it == WallpaperService.UNSPLASH }
                         .orEmpty().split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString("\n"),
@@ -860,10 +1245,24 @@ class MainActivity : Activity() {
                     if (prefs.claudeApiKey.isNotBlank()) add("claude_key")
                     if (prefs.cieloApiKey.isNotBlank()) add("cielo_key")
                     if (prefs.unsplashKey.isNotBlank()) add("unsplash_key")
+                    if (prefs.tmdbKey.isNotBlank()) add("tmdb_key")
                     if (prefs.haToken.isNotBlank()) add("ha_token")
                 }
             },
             onSave = { values -> runOnUiThread { applyPhoneSetup(values); status.text = getString(R.string.phone_setup_saved, clockText(LocalTime.now())) } },
+            backup = { prefs.exportBackup(BuildConfig.VERSION_NAME) },
+            tmdb = BuildConfig.TMDB_TRIAL,
+            onRestore = { text ->
+                val values = Backup.read(text)
+                if (values != null) runOnUiThread {
+                    prefs.restoreBackup(values)
+                    Toast.makeText(this, R.string.backup_restored, Toast.LENGTH_LONG).show()
+                    // Order, theme and every card depend on what was restored: start afresh.
+                    setupDialog?.dismiss()
+                    recreate()
+                }
+                values != null
+            },
         )
         if (!server.start()) {
             dialog().setTitle(R.string.phone_setup_title).setMessage(R.string.phone_setup_no_network)
@@ -886,11 +1285,12 @@ class MainActivity : Activity() {
     private fun applyPhoneSetup(v: Map<String, String>) {
         var widgets = false; var news = false; var ha = false; var wallpaper = false; var ask = false
         v["city"]?.let { if (it != prefs.city) { prefs.city = it; widgets = true } }
-        v["ics"]?.let { val joined = it.split(Regex("[\\s,;]+")).filter { u -> u.isNotBlank() }.joinToString(" "); if (joined != prefs.icsUrl) { prefs.icsUrl = joined; widgets = true } }
+        v["ics"]?.let { val next = Calendars.parse(it, prefs.calendars); if (next != prefs.calendars) { prefs.calendars = next; widgets = true } }
         v["news"]?.let { val joined = NewsService.normalise(it).joinToString(" "); if (joined != prefs.newsUrls) { prefs.newsUrls = joined; news = true } }
         v["wallpaper_urls"]?.let { val joined = it.split(Regex("\\s+")).filter { u -> u.isNotBlank() }.joinToString(" "); if (joined.isNotBlank()) { prefs.wallpaper = joined; wallpaper = true } }
         v["unsplash_key"]?.let { prefs.unsplashKey = it; prefs.wallpaper = WallpaperService.UNSPLASH; wallpaper = true }
         v["gemini_key"]?.let { prefs.geminiApiKey = it; ask = true }
+        if (BuildConfig.TMDB_TRIAL) v["tmdb_key"]?.let { prefs.tmdbKey = it; prefs.releasesEnabled = true; refreshReleases(force = true) }
         v["claude_key"]?.let { prefs.claudeApiKey = it; ask = true }
         v["cielo_key"]?.let {
             if (it != prefs.cieloApiKey) {
@@ -965,6 +1365,8 @@ class MainActivity : Activity() {
             }
         }
         if (!(background && newsRow.hasFocus())) refreshNews(force)
+        // Never forced from here: one fetch a day is enough, whatever else is being refreshed.
+        if (!(background && releasesRow.hasFocus())) refreshReleases(force = false)
         if (!(background && tonightCard.hasFocus())) refreshTonight(force)
         if (!(background && agendaRow.hasFocus())) refreshAgenda(force)
     }
@@ -1035,6 +1437,20 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showCardStyleChooser() {
+        val styles = listOf(CARDS_STANDARD, CARDS_GLASS, CARDS_CLEAR)
+        val choices = arrayOf(getString(R.string.cards_standard), getString(R.string.cards_glass), getString(R.string.cards_clear))
+        dialog().setTitle(R.string.cards_title)
+            .setSingleChoiceItems(choices, styles.indexOf(prefs.cardStyle).coerceAtLeast(0)) { d, which ->
+                d.dismiss()
+                if (styles[which] != prefs.cardStyle) {
+                    prefs.cardStyle = styles[which]
+                    recreate()   // cards and the photo's shading are made afresh
+                }
+            }
+            .show()
+    }
+
     private fun showAgendaStatus(text: String) {
         agendaScroll.visibility = View.GONE
         agendaStatus.text = text
@@ -1046,13 +1462,34 @@ class MainActivity : Activity() {
         val inflater = LayoutInflater.from(this)
         val hadFocus = currentFocus?.let { agendaRow.indexOfChild(it) } ?: -1
         agendaRow.removeAllViews()
+        val cals = prefs.calendars.associateBy { it.url }
+        // One unnamed calendar needs no mark; names or several calendars do.
+        val marked = cals.size > 1 || cals.values.any { it.name.isNotBlank() }
         for (e in events) {
             val card = inflater.inflate(R.layout.item_event, agendaRow, false)
-            card.findViewById<TextView>(R.id.eventDay).text = dayLabel(e)
+            val cal = cals[e.source]
+            card.findViewById<TextView>(R.id.eventDay).text =
+                if (cal != null && cal.name.isNotBlank()) "${dayLabel(e)} · ${cal.name}" else dayLabel(e)
+            if (marked && cal != null) card.findViewById<View>(R.id.eventDot).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Calendars.colorOf(cal))
+                }
+                visibility = View.VISIBLE
+            }
             card.findViewById<TextView>(R.id.eventTime).text = timeLabel(e)
             card.findViewById<TextView>(R.id.eventTitle).text = e.title
             card.setOnFocusChangeListener(glassCardFocus)
             card.setOnClickListener { showEventDetails(e) }
+            agendaRow.addView(card)
+        }
+        // Last in the row: the way to the whole week.
+        inflater.inflate(R.layout.item_event, agendaRow, false).also { card ->
+            card.findViewById<TextView>(R.id.eventDay).setText(R.string.week_card_day)
+            card.findViewById<TextView>(R.id.eventTime).setText(R.string.week_title)
+            card.findViewById<TextView>(R.id.eventTitle).setText(R.string.week_card_hint)
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { showWeek() }
             agendaRow.addView(card)
         }
         agendaStatus.visibility = View.GONE
@@ -1060,7 +1497,7 @@ class MainActivity : Activity() {
         if (hadFocus in 0 until agendaRow.childCount) agendaRow.getChildAt(hadFocus).requestFocus()
     }
 
-    private fun showEventDetails(e: CalendarService.Event) {
+    private fun showEventDetails(e: CalendarService.Event, fromWeek: Boolean = false) {
         val datePattern = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
         val timePattern = DateTimeFormatter.ofPattern(
             if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a", Locale.getDefault())
@@ -1084,13 +1521,113 @@ class MainActivity : Activity() {
         }
         val body = buildString {
             append(whenLine)
+            prefs.calendars.firstOrNull { it.url == e.source }?.name?.takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
             if (e.location.isNotBlank()) append("\n").append(e.location)
             if (e.description.isNotBlank()) append("\n\n").append(e.description.take(1500))
         }
         dialog().setTitle(e.title)
             .setMessage(body)
             .setPositiveButton(android.R.string.ok, null)
+            .apply { if (!fromWeek) setNeutralButton(R.string.week_title) { _, _ -> showWeek() } }
             .show()
+    }
+
+    private var weekDialog: android.app.Dialog? = null
+
+    /** Seven days from today, side by side. */
+    private fun showWeek() {
+        val events = agendaEvents ?: return
+        val today = LocalDate.now()
+        weekDialog?.dismiss()
+        weekDialog = WeekDialog(
+            this,
+            WeekDialog.Colors(panel = themeColor(R.attr.tlCard) or 0xFF000000.toInt(), chip = themeColor(R.attr.tlButtonRest),
+                primary = themeColor(R.attr.tlTextPrimary), secondary = themeColor(R.attr.tlTextSecondary), accent = themeColor(R.attr.tlAccent)),
+            WeekDialog.Labels(
+                title = getString(R.string.week_title),
+                more = { n -> getString(R.string.week_more, n) },
+                day = { d ->
+                    when (d) {
+                        today -> getString(R.string.today)
+                        else -> d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault()))
+                    }
+                },
+                time = { e, day ->
+                    when {
+                        e.allDay -> getString(R.string.all_day)
+                        e.start.toLocalDate() == day -> clockText(e.start.toLocalTime())
+                        e.end?.toLocalDate() == day -> getString(R.string.until_time, clockText(e.end.toLocalTime()))
+                        else -> getString(R.string.all_day)
+                    }
+                },
+            ),
+            onEvent = { showEventDetails(it, fromWeek = true) },
+            onMore = { day, list ->
+                val pattern = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
+                dialog().setTitle(day.format(pattern))
+                    .setItems(list.map { "${timeLabel(it)}  ${it.title}" }.toTypedArray()) { _, which -> showEventDetails(list[which], fromWeek = true) }
+                    .show()
+            },
+        ).show(CalendarService.byDay(events, today, 7), today, prefs.calendars.associateBy { it.url })
+    }
+
+    // ---- calendars ------------------------------------------------------------------------
+
+    private fun calLabel(cal: Cal): CharSequence {
+        val host = runCatching { Uri.parse(cal.url).host }.getOrNull().orEmpty().ifBlank { cal.url.take(30) }
+        val text = "\u25CF  " + if (cal.name.isBlank()) host else "${cal.name}  ·  $host"
+        return android.text.SpannableString(text).apply {
+            setSpan(android.text.style.ForegroundColorSpan(Calendars.colorOf(cal)), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun saveCalendars(next: List<Cal>) {
+        prefs.calendars = next
+        refreshWidgets(force = true)
+    }
+
+    /** The calendars with their names and colours; adding long links is easier from the phone page. */
+    private fun showCalendarSettings() {
+        val cals = prefs.calendars
+        val items: List<Pair<CharSequence, () -> Unit>> = cals.map { cal -> calLabel(cal) to { showCalendarOptions(cal) } } +
+            (getString(R.string.cal_add) to {
+                promptText(getString(R.string.ics_prompt), "", "https://calendar.google.com/calendar/ical/.../basic.ics") { typed ->
+                    val next = Calendars.parse(Calendars.toText(cals) + "\n" + typed, cals)
+                    val added = next.firstOrNull { new -> cals.none { it.url == new.url } }
+                    if (added == null) return@promptText
+                    saveCalendars(next)
+                    if (added.name.isBlank()) promptName(getString(R.string.cal_name_prompt), "") { name ->
+                        saveCalendars(prefs.calendars.map { if (it.url == added.url) it.copy(name = name.take(16)) else it })
+                    }
+                }
+            }) + (getString(R.string.setting_phone_setup) to { showPhoneSetup() })
+        dialog().setTitle(R.string.cal_title).setOnCancelListener { showSettings() }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> openFrom(::showCalendarSettings) { items[which].second() } }
+            .show()
+    }
+
+    private fun showCalendarOptions(cal: Cal) {
+        val items = arrayOf(getString(R.string.cal_rename), getString(R.string.cal_color), getString(R.string.cal_remove))
+        val again = { showCalendarOptions(prefs.calendars.firstOrNull { it.url == cal.url } ?: cal) }
+        dialog().setTitle(calLabel(cal)).setOnCancelListener { showCalendarSettings() }.setItems(items) { _, which ->
+            when (which) {
+                0 -> openFrom(again) {
+                    promptName(getString(R.string.cal_name_prompt), cal.name) { name ->
+                        saveCalendars(prefs.calendars.map { if (it.url == cal.url) it.copy(name = name.take(16)) else it })
+                    }
+                }
+                1 -> {
+                    saveCalendars(prefs.calendars.map { if (it.url == cal.url) it.copy(color = (it.color + 1) % Calendars.PALETTE.size) else it })
+                    openFrom(::showCalendarSettings) { again() }
+                }
+                2 -> openFrom(again) {
+                    dialog().setTitle(R.string.cal_remove).setMessage(R.string.cal_remove_body)
+                        .setPositiveButton(R.string.cal_remove_yes) { _, _ -> saveCalendars(prefs.calendars.filter { it.url != cal.url }) }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            }
+        }.show()
     }
 
     private fun dayLabel(e: CalendarService.Event): String {
@@ -1186,8 +1723,10 @@ class MainActivity : Activity() {
         // The Dark theme shows the same photos in black and white.
         if (dark) paint.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
         canvas.drawBitmap(photo, 0f, 0f, paint)
-        ContextCompat.getDrawable(this, R.drawable.scrim)!!.apply {
+        ContextCompat.getDrawable(this, R.drawable.scrim)!!.mutate().apply {
             setBounds(0, 0, out.width, out.height)
+            // The shading keeps text readable; with see-through cards a little more photo is let through.
+            alpha = when (prefs.cardStyle) { CARDS_GLASS -> 215; CARDS_CLEAR -> 180; else -> 255 }
             draw(canvas)
         }
         out.setHasAlpha(false)   // opaque: lets the window and the compositor skip blending
@@ -1476,6 +2015,122 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- New and coming up (TMDB; a trial, compiled in but off unless built with -Ptmdb=true) ----
+
+    private fun refreshReleases(force: Boolean) {
+        if (!BuildConfig.TMDB_TRIAL || !prefs.releasesEnabled || prefs.tmdbKey.isBlank()) {
+            if (BuildConfig.TMDB_TRIAL && lastReleasesAt == 0L) {
+                lastReleasesAt = 1L
+                android.util.Log.i("Releases", "trial build; row ${if (prefs.tmdbKey.isBlank()) "waits for a key" else "is switched off"}")
+            }
+            releasesBlock.visibility = View.GONE
+            return
+        }
+        val today = LocalDate.now()
+        if (releasesRow.childCount == 0 && prefs.releasesCache.isNotBlank()) renderReleases(Releases.fromJson(prefs.releasesCache, today))
+        val now = android.os.SystemClock.elapsedRealtime()
+        val stamp = "$today v${Releases.VERSION}"
+        val fresh = prefs.releasesDate == stamp && prefs.releasesCache.isNotBlank()
+        if (releasesBusy || (!force && (fresh || (lastReleasesAt != 0L && now - lastReleasesAt < FAILED_RETRY_MS)))) return
+        lastReleasesAt = now
+        releasesBusy = true
+        val installed = Releases.SERVICES.filter { svc -> svc.packages.any { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess } }
+        val locale = java.util.Locale.getDefault()
+        val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.API
+        scope.launch {
+            try {
+                // Counts only: nothing logged here may name a title, an address or the key.
+                val wikidata = if (BuildConfig.DEBUG && prefs.tmdbApiOverride.isNotBlank()) "$api/sparql" else Releases.WIKIDATA
+                val titles = Releases.fetch(prefs.tmdbKey, installed, locale.country.ifBlank { "US" }, locale.toLanguageTag(), today, api, wikidata) {
+                    android.util.Log.i("Releases", it)
+                }
+                android.util.Log.i("Releases", "services=${installed.size} titles=${titles.size} upcoming=${titles.count { it.upcoming }}")
+                if (force && titles.isEmpty()) {
+                    Toast.makeText(this@MainActivity, getString(R.string.releases_error, getString(R.string.releases_nothing)), Toast.LENGTH_LONG).show()
+                }
+                prefs.releasesCache = Releases.toJson(titles)
+                prefs.releasesDate = stamp
+                renderReleases(titles)
+            } catch (e: Releases.Failure) {
+                android.util.Log.w("Releases", e.message ?: "failed")
+                if (force) Toast.makeText(this@MainActivity, getString(R.string.releases_error, e.message), Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("Releases", "failed: ${e.javaClass.simpleName}")
+            } finally {
+                releasesBusy = false
+            }
+        }
+    }
+
+    private fun renderReleases(titles: List<Releases.Title>) {
+        val inflater = LayoutInflater.from(this)
+        val hadFocus = currentFocus?.let { releasesRow.indexOfChild(it) } ?: -1
+        releasesRow.removeAllViews()
+        val width = resources.getDimensionPixelSize(R.dimen.news_card_width)
+        val height = resources.getDimensionPixelSize(R.dimen.news_thumb_height)
+        val images = (prefs.tmdbImagesOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.IMAGES) + Releases.IMAGE_SIZE
+        val day = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+        for (title in titles) {
+            val card = inflater.inflate(R.layout.item_release, releasesRow, false)
+            card.findViewById<TextView>(R.id.releaseService).text =
+                getString(R.string.releases_service_and_kind, title.service, getString(if (title.tv) R.string.releases_series else R.string.releases_film))
+            card.findViewById<TextView>(R.id.releaseTitle).text = title.name
+            card.findViewById<TextView>(R.id.releaseWhen).text =
+                if (title.upcoming) getString(R.string.releases_from, runCatching { LocalDate.parse(title.date).format(day) }.getOrDefault(title.date))
+                else getString(R.string.releases_new)
+            card.findViewById<View>(R.id.releaseDirect).visibility = if (opensDirectly(title)) View.VISIBLE else View.GONE
+            val image = card.findViewById<ImageView>(R.id.releaseImage)
+            scope.launch {
+                val bmp = WallpaperService.load(this@MainActivity, WorldPhotos.Photo(images + title.image, "", "", ""), width, height, "releases")
+                if (bmp != null && card.parent === releasesRow) image.setImageBitmap(bmp)
+            }
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { openRelease(title) }
+            releasesRow.addView(card)
+        }
+        releasesBlock.visibility = if (titles.isEmpty()) View.GONE else View.VISIBLE
+        if (hadFocus in 0 until releasesRow.childCount) releasesRow.getChildAt(hadFocus).requestFocus()
+        scope.launch(Dispatchers.IO) { WallpaperService.prune(this@MainActivity, titles.map { images + it.image }, "releases") }
+    }
+
+    /**
+     * A title that is out opens in its app: its own page where the link is known, else the app's
+     * search for it where the app takes one. Otherwise (not out yet, or an app that would only
+     * open at its front page) the card shows what it is, with a button into the app.
+     */
+    private fun openRelease(title: Releases.Title) {
+        val svc = Releases.SERVICES.firstOrNull { it.label == title.service } ?: return
+        if (opensDirectly(title)) { launchRelease(title, svc); return }
+        val day = runCatching { LocalDate.parse(title.date).format(DateTimeFormatter.ofPattern("d MMMM yyyy")) }.getOrDefault(title.date)
+        val kind = getString(if (title.tv) R.string.releases_series else R.string.releases_film)
+        val line = getString(R.string.releases_service_and_kind, svc.label, kind) + " · " +
+            (if (title.upcoming) getString(R.string.releases_from, day) else day)
+        dialog().setTitle(title.name)
+            .setMessage(listOf(line, title.overview.ifBlank { getString(R.string.releases_no_overview) },
+                if (title.upcoming) getString(R.string.releases_not_out) else getString(R.string.releases_front_page, svc.label)).joinToString("\n\n"))
+            .setPositiveButton(getString(R.string.releases_open, svc.label)) { _, _ -> launchRelease(title, svc) }
+            .setNegativeButton(R.string.phone_setup_close, null)
+            .show()
+    }
+
+    /** True when pressing the card lands on the title: it is out, and its own page or a search for it can be opened. */
+    private fun opensDirectly(title: Releases.Title): Boolean {
+        val svc = Releases.SERVICES.firstOrNull { it.label == title.service } ?: return false
+        return !title.upcoming && (title.link.isNotBlank() || (svc.search != null && svc.exact == null))
+    }
+
+    private fun launchRelease(title: Releases.Title, svc: Releases.Service) {
+        val pkg = svc.packages.firstOrNull { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess }
+        val search = svc.search?.invoke(java.net.URLEncoder.encode(title.name, "UTF-8").replace("+", "%20"))
+        val opened = pkg != null && listOfNotNull(title.link.takeIf { it.isNotBlank() }, search).any { url ->
+            runCatching { startActivity(AskDialog.titleIntent(url, pkg)) }.isSuccess
+        } || pkg != null && runCatching {
+            startActivity(packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)!!)
+        }.isSuccess
+        if (!opened) Toast.makeText(this, getString(R.string.releases_no_app, svc.label), Toast.LENGTH_SHORT).show()
+    }
+
     private fun ageLabel(published: Long): String {
         if (published <= 0) return ""
         val minutes = ((System.currentTimeMillis() - published) / 60_000L).coerceAtLeast(0)
@@ -1726,8 +2381,8 @@ class MainActivity : Activity() {
             getString(R.string.ha_entities_item, prefs.haEntities.size) to { showHaEntityChooser() },
         )
         // (No setMessage here: an AlertDialog shows either a message or a list, not both.)
-        dialog().setTitle(R.string.ha_title)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+        dialog().setTitle(R.string.ha_title).setOnCancelListener { showSettings() }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> openFrom(::showHaSettings) { items[which].second() } }
             .show()
     }
 
@@ -1933,8 +2588,8 @@ class MainActivity : Activity() {
         }
         val title = if (kumoUnits.isEmpty()) getString(R.string.kumo_title)
         else getString(R.string.kumo_title_units, kumoUnits.joinToString(", ") { it.label })
-        dialog().setTitle(title)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+        dialog().setTitle(title).setOnCancelListener { showSettings() }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> openFrom(::showKumoSettings) { items[which].second() } }
             .show()
     }
 
@@ -2189,6 +2844,7 @@ class MainActivity : Activity() {
         const val SETUP_PORT = 8765
         const val HOME_CHECK_MS = 10_000L
         const val HOME_OFF_POLL_MS = 100L
+        const val FOLDER_COLUMNS = 3
         const val GUIDE_WELCOME = 1
         const val GUIDE_CITY = 2
         const val GUIDE_UNIT = 3
@@ -2197,6 +2853,14 @@ class MainActivity : Activity() {
         const val GUIDE_HOME = 6
         const val GUIDE_DONE = 7
         const val THEME_PHOTO = "photo"
+        /** Room kept above the highlighted item (enough for a row's heading) and below it, when the page scrolls to it. */
+        const val SETTLE_ABOVE_DP = 46
+        const val SETTLE_BELOW_DP = 16
+        const val CARDS_STANDARD = "standard"
+        const val CARDS_GLASS = "glass"
+        const val CARDS_CLEAR = "clear"
+        const val TILE_GLASS = 185
+        const val TILE_CLEAR = 125
         const val THEME_DARK = "dark"
     }
 }

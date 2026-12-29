@@ -31,6 +31,26 @@ The test track runs 1.1.1 (3); 1.1.2 (5) (app-drawer icon on phones/tablets, app
 
 Bump `versionCode` (and `versionName`) in `app/build.gradle.kts`, then `./gradlew bundleRelease` with the environment variables from the README. Commit the change.
 
+## 6b. Plan for 2.0: free, with voluntary tips (decided 28 Dec 2026)
+
+2.0 is to be released as a free app with no ads and nothing to unlock, plus a "Support this app" screen (a QR code to a tip page). Why: paid-upfront launchers get a small fraction of the installs of free ones, paid apps cannot be downloaded in Russia at all, and the free weather service (Open-Meteo) allows its free API only for non-commercial use, with tip jars expressly permitted.
+
+Order of steps, because **paid to free cannot be undone**:
+
+1. 1.8.0 (paid, in review since 28 Dec 2026) goes live. It is the last version that marks buyers on the device.
+2. Done 28 Dec 2026: the tip page is https://ko-fi.com/schwerko (Ko-fi, paid out through Stripe, Ko-fi plan set to 0% on one-time tips, memberships and shop off) and its address is in `Support.URL`. Keep the page tips-only: no supporter-only posts, rewards or memberships.
+3. Release 2.0 as an update while the app is still paid, and let it reach existing installs (it no longer marks buyers, and thanks the ones 1.8 marked).
+4. Only then set the price to Free under Monetize › App pricing, and update the store text ("free, no ads, nothing to unlock"; see PLAY_LISTING.md). Decide this step again on the day: it is permanent.
+5. Never tie a feature, badge or message to having tipped. That is what keeps tips outside Play's billing rules (Payments policy FAQ: a contribution that goes 100% to the developer and grants no digital content is a peer-to-peer payment) and inside the non-commercial terms above. Play's policy does not say in so many words that a link to an outside tip page is allowed; this is a reading of it.
+6. TMDB (for a "new and coming up" row): its API terms leave it to TMDB whether a free app with a tip jar is commercial. The question was emailed to sales@themoviedb.org on 28 Dec 2026, with a promise that no TMDB feature ships without their agreement. Until they agree in writing, the row stays a trial:
+   - The code is in `Releases.kt` and is switched on only by `-Ptmdb=true` (`BuildConfig.TMDB_TRIAL`). A normal build shows nothing and fetches nothing, even with a key saved, and the bundle task refuses the flag.
+   - The developer's own TV runs the trial: `./gradlew assembleRelease -Ptmdb=true`, then build the bundle again without the flag before anything goes to Play.
+   - Each TV uses its owner's own TMDB key (Settings › Set up from your phone). The key is a secret like the others and is never in a backup.
+   - Not yet checked against the real service: whether "coming up" returns anything (TMDB often lists no streaming service for a title before it starts), and how good "new" is (TMDB filters by release date, not by the day a title reached a service).
+   - "Coming up" comes from each service's own TMDB network (series are tied to it when announced); it is series only, and only the service's own productions.
+   - Netflix, HBO Max and Apple TV ignore a search sent from outside, so a card opens the title's own page where Wikidata lists the service's id for it (looked up by TMDB id at query.wikidata.org; only the ids are sent). First live run: 7 of 12 such titles had one. A title with no link, or not out yet, shows a details panel with a button into the app.
+   - Before it could ship: TMDB's approved logo in the credits (only the text notice is there now), and their answer on one shared key versus each user's own.
+
 ## 6a. If the price model ever changes
 
 From 1.8.0 the app notes on the device that it was in use while it was a paid download (`EarlyBuyer.kt`), so a later version can keep everything unlocked for early buyers. Google Play offers no way to look this up afterwards, and paid-to-free cannot be undone. Order matters: a version that no longer writes the note must be the live one **before** the price changes, or every new free download would count as a buyer. A buyer who loses the note (new TV, reset, reinstall) can be given a one-time promo code for the unlock (up to 500 per quarter).

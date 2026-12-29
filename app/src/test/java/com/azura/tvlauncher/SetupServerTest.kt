@@ -48,6 +48,7 @@ class SetupServerTest {
             assertEquals("the code alone saves nothing", null, saved)
             assertTrue(page.contains("https://cal.example/private-abc/basic.ics"))
             assertTrue(page.contains("value=\"Denver\""))
+            assertTrue("the TMDB field belongs to trial builds only", !page.contains("tmdb_key"))
             assertTrue("secrets are never echoed", !page.contains("value=\"AIza"))
             assertTrue(page.contains("Already set. Leave blank to keep it."))
 
@@ -69,6 +70,56 @@ class SetupServerTest {
             assertEquals("https://a.example/x.ics\nhttps://b.example/y.ics", s["ics"])
 
             assertEquals(404, request(server.address + "nope", "GET").first)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun trialBuildsOfferTheTmdbKeyAndNeverShowItBack() {
+        var saved: Map<String, String>? = null
+        val server = SetupServer(18768, { emptyMap() }, { setOf("tmdb_key") }, { saved = it }, tmdb = true)
+        assertTrue(server.start())
+        try {
+            val (_, page) = request(server.address, "POST", "code=${server.code}")
+            assertTrue(page.contains("name=\"tmdb_key\""))
+            val (_, after) = request(server.address, "POST", "code=${server.code}&save=1&tmdb_key=made-up-token-123")
+            assertEquals("made-up-token-123", saved?.get("tmdb_key"))
+            assertTrue("a key is never sent back", !after.contains("made-up-token-123"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun backupAndRestoreNeedTheCode() {
+        var restored: String? = null
+        val server = SetupServer(18767, { emptyMap() }, { emptySet() }, { },
+            backup = { "{\"app\":\"tv-launcher-backup\",\"city\":\"Denver\"}" },
+            onRestore = { restored = it; it.contains("tv-launcher-backup") })
+        assertTrue(server.start())
+        try {
+            val wrong = if (server.code == "1234") "1235" else "1234"
+            val (denied, deniedPage) = request(server.address, "POST", "code=$wrong&backup=1")
+            assertEquals(403, denied)
+            assertTrue(!deniedPage.contains("Denver"))
+            assertEquals(403, request(server.address, "POST", "code=$wrong&restore=%7B%22app%22%3A%22tv-launcher-backup%22%7D").first)
+            assertEquals("a wrong code restores nothing", null, restored)
+            assertEquals(404, request(server.address + "backup", "GET").first)
+
+            val (ok, file) = request(server.address, "POST", "code=${server.code}&backup=1")
+            assertEquals(200, ok)
+            assertTrue(file.contains("\"city\":\"Denver\""))
+
+            val (bad, badPage) = request(server.address, "POST", "code=${server.code}&restore=hello")
+            assertEquals(200, bad)
+            assertTrue(badPage.contains("isn't a TV Launcher backup"))
+            assertTrue(request(server.address, "POST", "code=${server.code}&restore=").second.contains("isn't a TV Launcher backup"))
+
+            val (done, donePage) = request(server.address, "POST", "code=${server.code}&restore=%7B%22app%22%3A%22tv-launcher-backup%22%7D")
+            assertEquals(200, done)
+            assertTrue(donePage.contains("Restored"))
+            assertEquals("{\"app\":\"tv-launcher-backup\"}", restored)
         } finally {
             server.stop()
         }

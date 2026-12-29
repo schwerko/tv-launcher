@@ -1,0 +1,164 @@
+package com.azura.tvlauncher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class ReleasesTest {
+    private val today = LocalDate.of(2026, 12, 28)
+    private fun service(label: String) = Releases.SERVICES.first { it.label == label }
+
+    private val providers = """{"results":[
+        {"provider_id":8,"provider_name":"Netflix","display_priority":0},
+        {"provider_id":1796,"provider_name":"Netflix Standard with Ads"},
+        {"provider_id":175,"provider_name":"Netflix Kids"},
+        {"provider_id":9,"provider_name":"Amazon Prime Video"},
+        {"provider_id":119,"provider_name":"Amazon Prime Video"},
+        {"provider_id":10,"provider_name":"Amazon Video"},
+        {"provider_id":384,"provider_name":"HBO Max"},
+        {"provider_id":1899,"provider_name":"Max"},
+        {"provider_id":1825,"provider_name":"Max Amazon Channel"},
+        {"provider_id":2,"provider_name":"Apple TV"},
+        {"provider_id":350,"provider_name":"Apple TV Plus"},
+        {"provider_id":337,"provider_name":"Disney Plus"},
+        {"provider_id":531,"provider_name":"Paramount Plus"},
+        {"provider_id":582,"provider_name":"Paramount+ Amazon Channel"},
+        {"provider_id":386,"provider_name":"Peacock"},
+        {"provider_id":387,"provider_name":"Peacock Premium"}]}"""
+
+    @Test
+    fun providersAreMatchedByWholeName() {
+        assertEquals(listOf(8), Releases.providerIds(providers, service("Netflix").names))
+        assertEquals(listOf(9, 119), Releases.providerIds(providers, service("Prime Video").names))
+        assertEquals(listOf(384, 1899), Releases.providerIds(providers, service("HBO Max").names))
+        // Apple's subscription has been listed as "Apple TV Plus" and, since its renaming, as plain "Apple TV".
+        // Under the old naming that also catches the store, which the subscription-only filter then ignores.
+        assertEquals(listOf(2, 350), Releases.providerIds(providers, service("Apple TV").names))
+        val renamed = """{"results":[{"provider_id":350,"provider_name":"Apple TV"},{"provider_id":2,"provider_name":"Apple TV Store"},
+            {"provider_id":2243,"provider_name":"Apple TV Amazon Channel"}]}"""
+        assertEquals(listOf(350), Releases.providerIds(renamed, service("Apple TV").names))
+        assertEquals(listOf("Apple TV", "Apple TV Store", "Apple TV Amazon Channel"), Releases.similarNames(renamed, "Apple TV"))
+        assertEquals(listOf("Paramount Plus", "Paramount+ Amazon Channel"), Releases.similarNames(providers, "Paramount+"))
+        assertEquals(listOf(337), Releases.providerIds(providers, service("Disney+").names))
+        assertEquals(listOf(531), Releases.providerIds(providers, service("Paramount+").names))
+        assertEquals(listOf(386, 387), Releases.providerIds(providers, service("Peacock").names))
+        assertEquals(emptyList<Int>(), Releases.providerIds(providers, service("Hulu").names))
+        assertEquals(emptyList<Int>(), Releases.providerIds("{}", service("Netflix").names))
+    }
+
+    @Test
+    fun filmsGoByReleaseDateAndSeriesByFirstEpisode() {
+        val film = Releases.discoverPath(false, listOf(9, 119), "US", "en-US", today.minusDays(120), today, false)
+        assertEquals("/discover/movie?with_watch_providers=9%7C119&watch_region=US&with_watch_monetization_types=flatrate" +
+            "&primary_release_date.gte=2026-08-30&primary_release_date.lte=2026-12-28&sort_by=popularity.desc" +
+            "&include_adult=false&language=en-US&page=1", film)
+        val ahead = Releases.discoverPath(true, listOf(8), "GB", "en-GB", today.plusDays(1), today.plusDays(45), true)
+        assertEquals("/discover/tv?with_watch_providers=8&watch_region=GB&with_watch_monetization_types=flatrate" +
+            "&first_air_date.gte=2026-12-29&first_air_date.lte=2027-02-11&sort_by=first_air_date.asc" +
+            "&include_adult=false&language=en-GB&page=1", ahead)
+        assertFalse("no key in the path", film.contains("api_key"))
+    }
+
+    @Test
+    fun parsingSkipsWhatCannotBeShown() {
+        val json = """{"page":1,"results":[
+            {"id":1,"title":"Harbour Lights","release_date":"2026-11-02","backdrop_path":"/a.jpg","popularity":88.5},
+            {"id":2,"title":"No Picture","release_date":"2026-11-03","backdrop_path":null,"poster_path":null},
+            {"id":3,"title":"","release_date":"2026-11-03","backdrop_path":"/c.jpg"},
+            {"id":4,"title":"No Date","release_date":"","backdrop_path":"/d.jpg"},
+            {"id":5,"title":"Next Year","release_date":"2027-01-09","backdrop_path":"/e.jpg"}]}"""
+        val films = Releases.parse(json, false, "Netflix", today)
+        assertEquals(listOf(1, 5), films.map { it.id })
+        assertEquals(Releases.Title(1, "Harbour Lights", "2026-11-02", "/a.jpg", false, "Netflix", false, 88.5), films[0])
+        assertTrue(films[1].upcoming)
+        val series = Releases.parse("""{"results":[{"id":9,"name":"Tide Table","first_air_date":"2026-12-28","backdrop_path":"/t.jpg"}]}""", true, "Hulu", today)
+        assertEquals("Tide Table", series.single().name)
+        assertFalse("today is not upcoming", series.single().upcoming)
+        assertEquals(emptyList<Releases.Title>(), Releases.parse("{}", true, "Hulu", today))
+    }
+
+    private fun t(id: Int, service: String, popularity: Double, date: String = "2026-12-01", tv: Boolean = false) =
+        Releases.Title(id, "T$id", date, "/$id.jpg", tv, service, LocalDate.parse(date).isAfter(today), popularity)
+
+    @Test
+    fun servicesTakeTurnsAndComingUpFollowsTheFirstTwoTurns() {
+        val netflix = listOf(t(1, "Netflix", 50.0), t(2, "Netflix", 90.0), t(3, "Netflix", 70.0), t(30, "Netflix", 1.0, "2027-01-20", tv = true))
+        val disney = listOf(t(4, "Disney+", 10.0), t(2, "Disney+", 95.0), t(31, "Disney+", 1.0, "2027-01-05", tv = true),
+            t(31, "Disney+", 1.0, "2027-01-05", tv = true))
+        val row = Releases.arrange(listOf(netflix, disney))
+        // Turn one: Netflix's best; Disney's best is the same title, already taken. Turn two: 3 and 4.
+        // Then what is coming, by date and once each; then the rest of what is out.
+        assertEquals(listOf(2, 3, 4, 31, 30, 1), row.map { it.id })
+        assertEquals(3, Releases.arrange(listOf(netflix, disney), limit = 3).size)
+        // Of many announced series a service's most looked-for three are kept, then shown by date.
+        val many = (1..5).map { t(40 + it, "Netflix", it.toDouble(), "2027-01-%02d".format(20 - it), tv = true) }
+        assertEquals(listOf(45, 44, 43), Releases.arrange(listOf(many)).map { it.id })
+        // A film and a series may share an id; both stay.
+        assertEquals(2, Releases.arrange(listOf(listOf(t(7, "Netflix", 5.0), t(7, "Netflix", 4.0, tv = true)))).size)
+    }
+
+    @Test
+    fun upcomingSeriesComeFromTheServicesOwnNetwork() {
+        assertEquals("/discover/tv?with_networks=213&first_air_date.gte=2026-12-29&first_air_date.lte=2027-02-26" +
+            "&sort_by=first_air_date.asc&include_adult=false&language=en-US&page=1",
+            Releases.networkPath(213, "en-US", today.plusDays(1), today.plusDays(60)))
+        assertEquals("Netflix", Releases.networkName("""{"id":213,"name":"Netflix","origin_country":"US"}"""))
+        assertEquals("", Releases.networkName("not json"))
+        // A wrong id must not pass for the service: the name decides.
+        assertTrue(service("Netflix").networkNames.matches("Netflix"))
+        assertFalse(service("Netflix").networkNames.matches("Nickelodeon"))
+        assertTrue(service("Prime Video").networkNames.matches("Prime Video"))
+        assertTrue(service("Apple TV").networkNames.matches("Apple TV+"))
+        assertTrue(service("HBO Max").networkNames.matches("HBO"))
+        assertFalse(service("HBO Max").networkNames.matches("HBO Latino"))
+        // No wide picture yet, as is common before a series starts: the poster stands in.
+        val early = Releases.parse("""{"results":[{"id":3,"name":"Not Out Yet","first_air_date":"2027-01-09","backdrop_path":null,"poster_path":"/p.jpg"}]}""", true, "Netflix", today)
+        assertEquals("/p.jpg", early.single().image)
+        assertTrue(early.single().upcoming)
+    }
+
+    @Test
+    fun ownPageLinksComeFromWikidataIds() {
+        val q = Releases.wikidataQuery(true, listOf(66732, 95396, 66732), Releases.SERVICES)
+        assertEquals("SELECT ?tmdb ?P1874 ?P8298 ?P9751 WHERE { VALUES ?tmdb { \"66732\" \"95396\" } ?item wdt:P4983 ?tmdb . " +
+            "OPTIONAL { ?item wdt:P1874 ?P1874 } OPTIONAL { ?item wdt:P8298 ?P8298 } OPTIONAL { ?item wdt:P9751 ?P9751 } }", q)
+        assertTrue(Releases.wikidataQuery(false, listOf(5), Releases.SERVICES).contains("wdt:P4947 ?tmdb . OPTIONAL { ?item wdt:P1874 ?P1874 } OPTIONAL { ?item wdt:P8298 ?P8298 } OPTIONAL { ?item wdt:P9586 ?P9586 }"))
+        val answer = """{"results":{"bindings":[
+            {"tmdb":{"value":"66732"},"P1874":{"value":"80057281"},"P9751":{"value":"umc.cmc.6a4s868u4ocy2a9zg6ochi2nd"}},
+            {"tmdb":{"value":"95396"},"P9751":{"value":"umc.cmc.1srk2goyh2q2zdxcx605w8vtx"}},
+            {"tmdb":{"value":"7"},"P8298":{"value":"series/urn:hbo:series:GXw35cQHtSrnDHQEAAAfA"}},
+            {"tmdb":{"value":"8"},"P8298":{"value":"show/9ec0e921-f78f-42e9-a461-5237794afd78"}},
+            {"tmdb":{"value":"9"},"P1874":{"value":"javascript:alert(1)"}}]}}"""
+        val ids = Releases.wikidataIds(answer)
+        assertEquals("80057281", ids[66732]?.get("P1874"))
+        fun series(id: Int, service: String, name: String = "Tide Table") = Releases.Title(id, name, "2026-12-01", "/x.jpg", true, service, false)
+        val row = Releases.withLinks(listOf(series(66732, "Netflix"), series(95396, "Apple TV", "Séance: The Long Night"), series(66732, "Prime Video"),
+            series(7, "HBO Max"), series(8, "HBO Max"), series(9, "Netflix"), series(123, "Netflix")), emptyMap(), ids, "US")
+        assertEquals("https://www.netflix.com/title/80057281", row[0].link)
+        assertEquals("https://tv.apple.com/us/show/seance-the-long-night/umc.cmc.1srk2goyh2q2zdxcx605w8vtx", row[1].link)
+        assertEquals("a service whose search works is left alone", "", row[2].link)
+        assertEquals("an old-style id the app cannot open", "", row[3].link)
+        assertEquals("https://play.hbomax.com/show/9ec0e921-f78f-42e9-a461-5237794afd78", row[4].link)
+        assertEquals("an id that is not an id never becomes a link", "", row[5].link)
+        assertEquals("", row[6].link)
+        assertEquals(emptyMap<Int, Map<String, String>>(), Releases.wikidataIds("<html>busy</html>"))
+    }
+
+    @Test
+    fun aStoredRowIsReadBackWithTodaysEyes() {
+        val row = listOf(t(1, "Netflix", 9.0).copy(overview = "A lighthouse keeper's last winter.", link = "https://www.netflix.com/title/1"),
+            t(2, "Netflix", 1.0, "2027-01-05", tv = true))
+        assertEquals(row, Releases.fromJson(Releases.toJson(row), today))
+        assertFalse(Releases.fromJson(Releases.toJson(row), LocalDate.of(2027, 1, 5))[1].upcoming)
+        assertEquals(emptyList<Releases.Title>(), Releases.fromJson("not json", today))
+    }
+
+    @Test
+    fun theTwoKindsOfKeyAreToldApart() {
+        assertTrue(Releases.isShortKey("0123456789abcdef0123456789abcdef"))
+        assertFalse(Releases.isShortKey("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ4In0.abc"))
+        assertFalse(Releases.isShortKey(""))
+    }
+}

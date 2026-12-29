@@ -18,15 +18,30 @@
         android:orientation="vertical"
         android:padding="10dp">
 
-        <TextView
-            android:id="@+id/eventDay"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="11sp"
-            android:textColor="?attr/tlTextSecondary"
-            android:textAllCaps="true"
-            android:letterSpacing="0.06"
-            android:singleLine="true" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Whose calendar it is, when calendars have names or there are several. -->
+            <View
+                android:id="@+id/eventDot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginEnd="5dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/eventDay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:textColor="?attr/tlTextSecondary"
+                android:textAllCaps="true"
+                android:letterSpacing="0.06"
+                android:singleLine="true" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/eventTime"
