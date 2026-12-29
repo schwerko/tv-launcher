@@ -87,6 +87,8 @@ class MainActivity : Activity() {
     private var agendaEvents: List<CalendarService.Event>? = null
     private var agendaDay: LocalDate? = null
     private var lastNewsAt = 0L
+    /** True between onStart and onStop: the home screen is what is on the TV. (Android pauses the screen briefly to hand it a new intent, so pause and resume would not do.) */
+    private var inFront = false
     private var lastReleasesAt = 0L
     private var releasesBusy = false
     private var lastTonightAt = 0L
@@ -290,7 +292,7 @@ class MainActivity : Activity() {
             val scroller = page as androidx.core.widget.NestedScrollView
             if (now != null && v == null) scroller.smoothScrollTo(0, 0)
             // After the scroll view's own adjustment, which stops as soon as the item touches the edge.
-            else if (now != null) scroller.post { settle(scroller, now) }
+            else if (now != null) scroller.post { settle(scroller, now); settleRow(now) }
         }
 
         loadApps()
@@ -368,6 +370,34 @@ class MainActivity : Activity() {
     /** Back puts down a tile that is being moved; otherwise it returns to the first tile. */
     private fun onBack() {
         if (movingKey != null) endMove() else focusFirstTile()
+    }
+
+    /**
+     * Home pressed while the home screen is already showing (the Home button service, or Android
+     * itself when this is the default home, starts the activity again): go back to where the
+     * screen starts, as Back does, and put the rows back at their beginning. Coming home from
+     * another app is not this: then everything stays where it was left.
+     */
+    override fun onStart() {
+        super.onStart()
+        inFront = true
+    }
+
+    override fun onStop() {
+        inFront = false
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!inFront) return
+        if (movingKey != null) endMove()
+        fun rewind(view: View, depth: Int) {
+            if (view is android.widget.HorizontalScrollView) view.smoothScrollTo(0, 0)
+            else if (view is android.view.ViewGroup && view !== grid && depth < 3) for (i in 0 until view.childCount) rewind(view.getChildAt(i), depth + 1)
+        }
+        rewind(findViewById(R.id.page), 0)
+        focusFirstTile()
     }
 
     private fun focusFirstTile() {
@@ -1015,6 +1045,27 @@ class MainActivity : Activity() {
      * scrolls only until the item touches the edge, which cuts off its outline (it grows a little
      * when highlighted) and its label at the bottom, and hides a row's heading at the top.
      */
+    /** The same sideways, for a card in one of the rows: fully in view, with a slice of its neighbour showing. */
+    private fun settleRow(focused: View) {
+        var p = focused.parent
+        while (p != null && p !is android.widget.HorizontalScrollView) p = p.parent
+        val row = p as? android.widget.HorizontalScrollView ?: return
+        val content = row.getChildAt(0) ?: return
+        if (!focused.isAttachedToWindow || !focused.isFocused) return
+        val r = android.graphics.Rect()
+        focused.getDrawingRect(r)
+        row.offsetDescendantRectToMyCoords(focused, r)
+        val side = (SETTLE_SIDE_DP * resources.displayMetrics.density).toInt()
+        val max = (content.right + row.paddingRight - row.width).coerceAtLeast(0)
+        val target = when {
+            r.width() + 2 * side > row.width -> r.left
+            r.left - side < row.scrollX -> r.left - side
+            r.right + side > row.scrollX + row.width -> r.right + side - row.width
+            else -> return
+        }.coerceIn(0, max)
+        if (target != row.scrollX) row.smoothScrollTo(target, 0)
+    }
+
     private fun settle(page: androidx.core.widget.NestedScrollView, focused: View) {
         val content = page.getChildAt(0) ?: return
         if (!focused.isAttachedToWindow || !focused.isFocused) return
@@ -2856,6 +2907,7 @@ class MainActivity : Activity() {
         /** Room kept above the highlighted item (enough for a row's heading) and below it, when the page scrolls to it. */
         const val SETTLE_ABOVE_DP = 46
         const val SETTLE_BELOW_DP = 16
+        const val SETTLE_SIDE_DP = 44
         const val CARDS_STANDARD = "standard"
         const val CARDS_GLASS = "glass"
         const val CARDS_CLEAR = "clear"
