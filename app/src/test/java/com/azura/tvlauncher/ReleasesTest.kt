@@ -147,6 +147,75 @@ class ReleasesTest {
     }
 
     @Test
+    fun theOtherListsAskForTheRightThings() {
+        assertEquals("/discover/movie?with_watch_providers=8&watch_region=US&with_watch_monetization_types=flatrate" +
+            "&sort_by=popularity.desc&include_adult=false&language=en-US&page=1", Releases.rankedPath(false, listOf(8), "US", "en-US", top = false))
+        assertEquals("/discover/tv?with_watch_providers=9%7C119&watch_region=US&with_watch_monetization_types=flatrate" +
+            "&sort_by=vote_average.desc&vote_count.gte=500&include_adult=false&language=en-US&page=1", Releases.rankedPath(true, listOf(9, 119), "US", "en-US", top = true))
+        assertEquals(Releases.Mode.TRENDING, Releases.Mode.of("trending"))
+        assertEquals("anything unknown is the first list", Releases.Mode.NEW, Releases.Mode.of("nonsense"))
+    }
+
+    @Test
+    fun aGenreCanBeNarrowedToADecade() {
+        val comedy = Releases.GENRES.first { it.key == "comedy" }
+        val scifi = Releases.GENRES.first { it.key == "scifi" }
+        assertEquals("/discover/movie?with_watch_providers=8&watch_region=US&with_watch_monetization_types=flatrate&with_genres=35" +
+            "&primary_release_date.gte=1990-01-01&primary_release_date.lte=1999-12-31&sort_by=popularity.desc&include_adult=false&language=en-US&page=1",
+            Releases.genrePath(false, listOf(8), comedy.film, "US", "en-US", Releases.decadeSpan(1990)))
+        // Films split science fiction and fantasy, series do not: either counts, and any time means no dates at all.
+        assertEquals("/discover/movie?with_watch_providers=8&watch_region=US&with_watch_monetization_types=flatrate&with_genres=878%7C14" +
+            "&sort_by=popularity.desc&include_adult=false&language=en-US&page=1", Releases.genrePath(false, listOf(8), scifi.film, "US", "en-US", Releases.decadeSpan(0)))
+        assertTrue(Releases.genrePath(true, listOf(8), scifi.tv, "US", "en-US", Releases.decadeSpan(2010))
+            .contains("with_genres=10765&first_air_date.gte=2010-01-01&first_air_date.lte=2019-12-31"))
+        assertEquals(LocalDate.of(1900, 1, 1) to LocalDate.of(1969, 12, 31), Releases.decadeSpan(1960))
+        assertEquals(null, Releases.decadeSpan(0))
+        assertEquals("every genre has a different key", Releases.GENRES.size, Releases.GENRES.map { it.key }.toSet().size)
+        assertTrue("every genre exists for films or for series", Releases.GENRES.all { it.film.isNotEmpty() || it.tv.isNotEmpty() })
+        assertEquals(Releases.Mode.GENRE, Releases.Mode.of("genre"))
+    }
+
+    @Test
+    fun trendingKeepsItsOrderAndLeavesPeopleOut() {
+        val json = """{"results":[
+            {"id":5,"media_type":"tv","name":"Tide Table","first_air_date":"2026-11-01","backdrop_path":"/t.jpg","vote_average":8.44},
+            {"id":6,"media_type":"person","name":"Someone Famous"},
+            {"id":7,"media_type":"movie","title":"Harbour Lights","release_date":"2027-02-01","backdrop_path":"/h.jpg"}]}"""
+        val found = Releases.trending(json, today)
+        assertEquals(listOf(5, 7), found.map { it.id })
+        assertTrue(found[0].tv); assertFalse(found[1].tv)
+        assertEquals(8.44, found[0].rating, 0.001)
+        assertEquals("no service is known yet", "", found[0].service)
+        assertTrue(found[1].upcoming)
+        assertEquals("/tv/5/watch/providers", Releases.watchPath(found[0]))
+        assertEquals("/movie/7/watch/providers", Releases.watchPath(found[1]))
+    }
+
+    @Test
+    fun aTitleIsPlacedOnTheFirstInstalledServiceThatStreamsIt() {
+        val watch = """{"id":5,"results":{
+            "US":{"link":"x","rent":[{"provider_id":2}],"flatrate":[{"provider_id":350},{"provider_id":9}]},
+            "GB":{"flatrate":[{"provider_id":8}]}}}"""
+        val mine = listOf("Netflix" to listOf(8), "Prime Video" to listOf(9, 119), "Apple TV" to listOf(2, 350))
+        assertEquals("Prime Video", Releases.serviceIn(watch, "US", mine))
+        assertEquals("the country decides", "Netflix", Releases.serviceIn(watch, "gb", mine))
+        assertEquals("only for rent is not streaming", "", Releases.serviceIn("""{"results":{"US":{"rent":[{"provider_id":2}]}}}""", "US", mine))
+        assertEquals("", Releases.serviceIn(watch, "FR", mine))
+        assertEquals("", Releases.serviceIn("not json", "US", mine))
+    }
+
+    @Test
+    fun rankedListsGiveEachServiceItsTurn() {
+        val netflix = listOf(t(1, "Netflix", 50.0), t(2, "Netflix", 90.0), t(3, "Netflix", 70.0))
+        val disney = listOf(t(2, "Disney+", 95.0), t(4, "Disney+", 10.0), t(5, "Disney+", 5.0))
+        // Disney's best is Netflix's too and already taken, so Disney gives its next instead of losing the turn.
+        assertEquals(listOf(2, 4, 3, 5), Releases.takeTurns(listOf(netflix, disney), each = 2) { it.popularity }.map { it.id })
+        val byRating = listOf(t(1, "Netflix", 99.0).copy(rating = 6.1), t(2, "Netflix", 1.0).copy(rating = 9.2))
+        assertEquals(listOf(2, 1), Releases.takeTurns(listOf(byRating), each = 6) { it.rating }.map { it.id })
+        assertEquals(1, Releases.takeTurns(listOf(netflix, disney), each = 6, limit = 1) { it.popularity }.size)
+    }
+
+    @Test
     fun aStoredRowIsReadBackWithTodaysEyes() {
         val row = listOf(t(1, "Netflix", 9.0).copy(overview = "A lighthouse keeper's last winter.", link = "https://www.netflix.com/title/1"),
             t(2, "Netflix", 1.0, "2027-01-05", tv = true))

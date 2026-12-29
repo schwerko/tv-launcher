@@ -64,14 +64,28 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("releases_enabled", true)
         set(value) = sp.edit().putBoolean("releases_enabled", value).apply()
 
-    /** The last row fetched (see [Releases.toJson]) and the day it was fetched, so the row is there at once. */
-    var releasesCache: String
-        get() = sp.getString("releases_cache", "") ?: ""
-        set(value) = sp.edit().putString("releases_cache", value).apply()
+    /** Which list the "new and coming up" row shows: a [Releases.Mode] key. */
+    var releasesMode: String
+        get() = sp.getString("releases_mode", "new") ?: "new"
+        set(value) = sp.edit().putString("releases_mode", value).apply()
 
-    var releasesDate: String
-        get() = sp.getString("releases_date", "") ?: ""
-        set(value) = sp.edit().putString("releases_date", value).apply()
+    /** For the genre list: the chosen [Releases.Genre] key, and the first year of the decade (0 for any time). */
+    var releasesGenre: String
+        get() = sp.getString("releases_genre", "comedy") ?: "comedy"
+        set(value) = sp.edit().putString("releases_genre", value).apply()
+
+    var releasesDecade: Int
+        get() = sp.getInt("releases_decade", 0)
+        set(value) = sp.edit().putInt("releases_decade", value).apply()
+
+    /** The last row fetched for a list (see [Releases.toJson]), so the row is there at once. */
+    fun releasesCache(mode: String): String = sp.getString("releases_cache_$mode", "") ?: ""
+
+    /** The day and logic version that row was fetched with. */
+    fun releasesStamp(mode: String): String = sp.getString("releases_date_$mode", "") ?: ""
+
+    fun storeReleases(mode: String, json: String, stamp: String) =
+        sp.edit().putString("releases_cache_$mode", json).putString("releases_date_$mode", stamp).apply()
 
     /** For testing against a stand-in server; read in debug builds only. */
     val tmdbApiOverride: String get() = sp.getString("tmdb_api", "") ?: ""

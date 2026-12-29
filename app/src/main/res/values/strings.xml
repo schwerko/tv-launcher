@@ -203,7 +203,39 @@
     <string name="news_title">News sources</string>
     <string name="news_custom">Other sources…</string>
     <string name="news_custom_prompt">RSS feed URLs or YouTube channel links (separate several with spaces)</string>
-    <string name="releases_header">New and coming up</string>
+    <string name="releases_mode_new">New and coming up</string>
+    <string name="releases_mode_trending">Trending this week</string>
+    <string name="releases_mode_popular">Popular on your apps</string>
+    <string name="releases_mode_top">Top rated on your apps</string>
+    <string name="releases_choose">What should this row show?</string>
+    <string name="releases_mode_genre">By genre and decade…</string>
+    <string name="releases_choose_genre">Which genre?</string>
+    <string name="releases_choose_decade">%1$s from when?</string>
+    <string name="releases_any_time">Any time</string>
+    <string name="releases_decade">%1$ds</string>
+    <string name="releases_before_1970">Before 1970</string>
+    <string-array name="release_genres">
+        <item>Action and adventure</item>
+        <item>Comedy</item>
+        <item>Drama</item>
+        <item>Crime</item>
+        <item>Mystery</item>
+        <item>Thriller</item>
+        <item>Horror</item>
+        <item>Science fiction and fantasy</item>
+        <item>Romance</item>
+        <item>Animation</item>
+        <item>Family and kids</item>
+        <item>Documentary</item>
+        <item>History and war</item>
+        <item>Western</item>
+        <item>Music</item>
+        <item>Reality</item>
+    </string-array>
+    <string name="releases_loading">loading…</string>
+    <string name="releases_failed">could not be loaded</string>
+    <string name="releases_elsewhere">Not on your apps</string>
+    <string name="releases_not_on_apps">None of your streaming apps has this title. It may be in cinemas, for rent, or on another service.</string>
     <string name="releases_source">Source: TMDB · JustWatch</string>
     <string name="setting_releases">New and coming up (trial): %1$s</string>
     <string name="releases_on">On</string>

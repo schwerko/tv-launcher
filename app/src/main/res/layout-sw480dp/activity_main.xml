@@ -282,17 +282,34 @@
             android:paddingEnd="@dimen/screen_padding_h"
             android:layout_marginBottom="8dp"
             android:gravity="bottom"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
+            <!-- The row's title is a button: it chooses which list the row shows. -->
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/releasesTitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/releases_header"
+                android:layout_marginStart="-8dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:background="@drawable/tile_focus"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:clickable="true"
+                android:text="@string/releases_mode_new"
                 android:textSize="15sp"
                 android:textColor="?attr/tlTextSecondary"
                 android:textAllCaps="true"
                 android:letterSpacing="0.08" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <TextView
                 android:layout_width="wrap_content"

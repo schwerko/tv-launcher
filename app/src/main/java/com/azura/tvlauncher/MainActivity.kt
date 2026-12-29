@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var newsRow: LinearLayout
     private lateinit var releasesBlock: View
     private lateinit var releasesRow: LinearLayout
+    private lateinit var releasesTitle: TextView
     private lateinit var haScroll: View
     private lateinit var haRow: LinearLayout
     private lateinit var tonightCard: View
@@ -210,6 +211,8 @@ class MainActivity : Activity() {
         newsRow = findViewById(R.id.newsRow)
         releasesBlock = findViewById(R.id.releasesBlock)
         releasesRow = findViewById(R.id.releasesRow)
+        releasesTitle = findViewById(R.id.releasesTitle)
+        releasesTitle.setOnClickListener { chooseReleasesMode() }
         haScroll = findViewById(R.id.haScroll)
         haRow = findViewById(R.id.haRow)
         tonightCard = findViewById(R.id.tonightCard)
@@ -249,6 +252,7 @@ class MainActivity : Activity() {
         // Shown until someone puts it away; people who paid for the app are never asked on the home screen.
         supportButton.visibility =
             if (Support.URL.isNotBlank() && !prefs.supportTucked && EarlyBuyer.markedBy(this) == null) View.VISIBLE else View.GONE
+        fenceHeaderRight()
         findViewById<TextView>(R.id.askButton).apply {
             setOnClickListener { openAsk() }
             setOnFocusChangeListener { v, focused ->
@@ -297,6 +301,12 @@ class MainActivity : Activity() {
 
         loadApps()
         startUp()
+        // A theme chosen in Settings restarts the screen: come back to the list where it was left.
+        resumeSettingsAt?.let { position ->
+            resumeSettingsAt = null
+            settingsPosition = position
+            showSettings()
+        }
     }
 
     /** The welcome guide on the first launch, or picked up again where it was left. */
@@ -391,6 +401,9 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!inFront) return
+        // Home also leaves Settings and whatever menu is open under it, as someone reaching for Home expects.
+        inSettings = false
+        shownDialogs.toList().forEach { runCatching { it.dismiss() } }
         if (movingKey != null) endMove()
         fun rewind(view: View, depth: Int) {
             if (view is android.widget.HorizontalScrollView) view.smoothScrollTo(0, 0)
@@ -784,7 +797,9 @@ class MainActivity : Activity() {
                 Unit
             },
         )
+        inSettings = true
         dialog().setTitle(R.string.settings)
+            .setOnCancelListener { inSettings = false }
             .setItems(items.map { hearted(it.first) }.toTypedArray()) { _, which ->
                 settingsPosition = which
                 openFrom(::showSettings) { items[which].second() }
@@ -1085,6 +1100,13 @@ class MainActivity : Activity() {
         if (target != page.scrollY) page.smoothScrollTo(0, target)
     }
 
+    /** Right from the last header button stays put, instead of jumping to a card that is scrolled off the right of a row. */
+    private fun fenceHeaderRight() {
+        val shown = supportButton.visibility == View.VISIBLE
+        settingsButton.nextFocusRightId = if (shown) R.id.supportButton else R.id.settingsButton
+        supportButton.nextFocusRightId = R.id.supportButton
+    }
+
     private fun supportOnTop() = Support.URL.isNotBlank() && !prefs.supportTucked
 
     /** A leading heart is drawn in red; the rest of the line keeps the list's own colour. */
@@ -1100,6 +1122,7 @@ class MainActivity : Activity() {
         if (supportButton.visibility != View.VISIBLE) return
         if (supportButton.isFocused) settingsButton.requestFocus()
         supportButton.visibility = View.GONE
+        fenceHeaderRight()
     }
 
     /**
@@ -1150,7 +1173,8 @@ class MainActivity : Activity() {
         val celebration = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         celebration.setContentView(content)
         celebration.setOnKeyListener { d, _, event -> if (event.action == KeyEvent.ACTION_UP) d.dismiss(); true }
-        celebration.setOnDismissListener { player.stop() }
+        celebration.setOnDismissListener { player.stop(); dialogClosed() }
+        dialogOpened()
         scope.launch {
             // Each app rings its own bell as it bursts; the tune is worked out before the curtain goes up.
             val notes = apps.take(ThanksView.MAX).map { ThanksTune.noteFor(it.packageName, seed) }.toIntArray()
@@ -1250,12 +1274,57 @@ class MainActivity : Activity() {
     private var backTarget: (() -> Unit)? = null
 
     private fun dialog(): AlertDialog.Builder {
-        val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        val builder = TrackedBuilder()
         backTarget?.let { parent ->
             backTarget = null
             builder.setOnCancelListener { parent() }
         }
         return builder
+    }
+
+    // ---- Staying in Settings ---------------------------------------------------------------
+    //
+    // Choosing something in Settings, or in a menu under it, leads back to the Settings list
+    // rather than out to the home screen: only Back on the list itself leaves. Every dialog is
+    // counted as it is made and as it goes; when the last one has gone and Settings was not left,
+    // the list is shown again, with its lines brought up to date.
+
+    /** True from the moment the Settings list is opened until Back is pressed on it. */
+    private var inSettings = false
+    private var openDialogs = 0
+    /** The dialogs now open, so that Home can close them all. */
+    private val shownDialogs = ArrayList<android.content.DialogInterface>()
+
+    private fun dialogOpened() { openDialogs++ }
+
+    private fun dialogClosed() {
+        openDialogs = (openDialogs - 1).coerceAtLeast(0)
+        // Posted: a choice opens the next dialog before this one is gone, and Back is told before the dialog goes.
+        handler.post {
+            if (inSettings && openDialogs == 0 && !isFinishing && !isDestroyed) showSettings()
+        }
+    }
+
+    /** Restarts the screen (a new theme, restored settings) and comes back to Settings if that is where it was asked for. */
+    private fun restart() {
+        if (inSettings) resumeSettingsAt = settingsPosition
+        inSettings = false
+        recreate()
+    }
+
+    private inner class TrackedBuilder : AlertDialog.Builder(this@MainActivity, android.R.style.Theme_Material_Dialog_Alert) {
+        private var onDismiss: android.content.DialogInterface.OnDismissListener? = null
+
+        override fun setOnDismissListener(listener: android.content.DialogInterface.OnDismissListener?): AlertDialog.Builder {
+            onDismiss = listener
+            return this
+        }
+
+        override fun create(): AlertDialog {
+            super.setOnDismissListener { d -> shownDialogs.remove(d); onDismiss?.onDismiss(d); dialogClosed() }
+            dialogOpened()
+            return super.create().also { shownDialogs += it }
+        }
     }
 
     /**
@@ -1313,7 +1382,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, R.string.backup_restored, Toast.LENGTH_LONG).show()
                     // Order, theme and every card depend on what was restored: start afresh.
                     setupDialog?.dismiss()
-                    recreate()
+                    restart()
                 }
                 values != null
             },
@@ -1485,7 +1554,7 @@ class MainActivity : Activity() {
                 if (next != prefs.theme) {
                     prefs.theme = next
                     // Views and drawables pick their colours up when created, so start afresh.
-                    recreate()
+                    restart()
                 }
             }
             .show()
@@ -1499,7 +1568,7 @@ class MainActivity : Activity() {
                 d.dismiss()
                 if (styles[which] != prefs.cardStyle) {
                     prefs.cardStyle = styles[which]
-                    recreate()   // cards and the photo's shading are made afresh
+                    restart()   // cards and the photo's shading are made afresh
                 }
             }
             .show()
@@ -2071,6 +2140,81 @@ class MainActivity : Activity() {
 
     // ---- New and coming up (TMDB; a trial, compiled in but off unless built with -Ptmdb=true) ----
 
+    private fun releasesMode() = Releases.Mode.of(prefs.releasesMode)
+
+    private fun releasesGenre() = Releases.GENRES.firstOrNull { it.key == prefs.releasesGenre } ?: Releases.GENRES.first()
+
+    private fun genreLabel(genre: Releases.Genre): String =
+        resources.getStringArray(R.array.release_genres).getOrElse(Releases.GENRES.indexOf(genre)) { genre.key }
+
+    private fun decadeLabel(decade: Int): String = when {
+        decade <= 0 -> getString(R.string.releases_any_time)
+        decade <= 1960 -> getString(R.string.releases_before_1970)
+        else -> getString(R.string.releases_decade, decade)
+    }
+
+    private fun modeLabel(mode: Releases.Mode): String = when (mode) {
+        Releases.Mode.NEW -> getString(R.string.releases_mode_new)
+        Releases.Mode.TRENDING -> getString(R.string.releases_mode_trending)
+        Releases.Mode.POPULAR -> getString(R.string.releases_mode_popular)
+        Releases.Mode.TOP -> getString(R.string.releases_mode_top)
+        // In the row's title the genre list goes by what was chosen: "Comedy · 1990s".
+        Releases.Mode.GENRE -> genreLabel(releasesGenre()) + if (prefs.releasesDecade > 0) "  \u00B7  " + decadeLabel(prefs.releasesDecade) else ""
+    }
+
+    /** The row's title is a button; it names the list being shown and, in a few words, how the last fetch went. */
+    private fun showReleasesTitle(status: String = "") {
+        releasesTitle.text = modeLabel(releasesMode()) + " \u25BE" + if (status.isBlank()) "" else "  \u00B7  $status"
+    }
+
+    private fun chooseReleasesMode() {
+        val modes = Releases.Mode.values()
+        val labels = modes.map { if (it == Releases.Mode.GENRE) getString(R.string.releases_mode_genre) else modeLabel(it) }
+        dialog().setTitle(R.string.releases_choose)
+            .setSingleChoiceItems(labels.toTypedArray(), modes.indexOf(releasesMode())) { d, which ->
+                d.dismiss()
+                // The genre list asks which genre and decade each time, also when it is already showing.
+                if (modes[which] == Releases.Mode.GENRE) { chooseGenre(); return@setSingleChoiceItems }
+                if (modes[which] == releasesMode()) return@setSingleChoiceItems
+                prefs.releasesMode = modes[which].key
+                showOtherList()
+            }
+            .show()
+    }
+
+    private fun chooseGenre() {
+        val names = resources.getStringArray(R.array.release_genres)
+        dialog().setTitle(R.string.releases_choose_genre)
+            .setSingleChoiceItems(names, Releases.GENRES.indexOf(releasesGenre())) { d, which ->
+                d.dismiss()
+                chooseDecade(Releases.GENRES[which])
+            }
+            .setOnCancelListener { chooseReleasesMode() }
+            .show()
+    }
+
+    private fun chooseDecade(genre: Releases.Genre) {
+        val decades = Releases.DECADES
+        val current = if (genre.key == prefs.releasesGenre) decades.indexOf(prefs.releasesDecade).coerceAtLeast(0) else 0
+        dialog().setTitle(getString(R.string.releases_choose_decade, genreLabel(genre)))
+            .setSingleChoiceItems(decades.map { decadeLabel(it) }.toTypedArray(), current) { d, which ->
+                d.dismiss()
+                prefs.releasesGenre = genre.key
+                prefs.releasesDecade = decades[which]
+                prefs.releasesMode = Releases.Mode.GENRE.key
+                showOtherList()
+            }
+            .setOnCancelListener { chooseGenre() }
+            .show()
+    }
+
+    /** After another list was chosen: its cards replace the old ones, at once if it was fetched today. */
+    private fun showOtherList() {
+        releasesRow.removeAllViews()
+        lastReleasesAt = 0L
+        refreshReleases(force = false)
+    }
+
     private fun refreshReleases(force: Boolean) {
         if (!BuildConfig.TMDB_TRIAL || !prefs.releasesEnabled || prefs.tmdbKey.isBlank()) {
             if (BuildConfig.TMDB_TRIAL && lastReleasesAt == 0L) {
@@ -2080,44 +2224,65 @@ class MainActivity : Activity() {
             releasesBlock.visibility = View.GONE
             return
         }
+        // The block stays even when a list is empty: its title is how another list is chosen.
+        releasesBlock.visibility = View.VISIBLE
         val today = LocalDate.now()
-        if (releasesRow.childCount == 0 && prefs.releasesCache.isNotBlank()) renderReleases(Releases.fromJson(prefs.releasesCache, today))
+        val mode = releasesMode()
+        val genre = releasesGenre()
+        val decade = prefs.releasesDecade
+        // One stored row per list; for the genre list it belongs to one genre and decade, which the stamp names.
+        val stamp = "$today v${Releases.VERSION}" + if (mode == Releases.Mode.GENRE) " ${genre.key}/$decade" else ""
+        val fresh = prefs.releasesStamp(mode.key) == stamp && prefs.releasesCache(mode.key).isNotBlank()
+        val cached = prefs.releasesCache(mode.key).takeIf { mode != Releases.Mode.GENRE || fresh }.orEmpty()
+        if (releasesRow.childCount == 0 && cached.isNotBlank()) renderReleases(Releases.fromJson(cached, today), mode)
         val now = android.os.SystemClock.elapsedRealtime()
-        val stamp = "$today v${Releases.VERSION}"
-        val fresh = prefs.releasesDate == stamp && prefs.releasesCache.isNotBlank()
-        if (releasesBusy || (!force && (fresh || (lastReleasesAt != 0L && now - lastReleasesAt < FAILED_RETRY_MS)))) return
+        if (fresh && !force) {
+            showReleasesTitle(if (releasesRow.childCount == 0) getString(R.string.releases_nothing) else "")
+            return
+        }
+        if (releasesBusy || (!force && lastReleasesAt != 0L && now - lastReleasesAt < FAILED_RETRY_MS)) return
         lastReleasesAt = now
         releasesBusy = true
+        if (releasesRow.childCount == 0) showReleasesTitle(getString(R.string.releases_loading))
         val installed = Releases.SERVICES.filter { svc -> svc.packages.any { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess } }
         val locale = java.util.Locale.getDefault()
         val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.API
         scope.launch {
+            var status = ""
             try {
                 // Counts only: nothing logged here may name a title, an address or the key.
                 val wikidata = if (BuildConfig.DEBUG && prefs.tmdbApiOverride.isNotBlank()) "$api/sparql" else Releases.WIKIDATA
-                val titles = Releases.fetch(prefs.tmdbKey, installed, locale.country.ifBlank { "US" }, locale.toLanguageTag(), today, api, wikidata) {
+                val titles = Releases.fetch(prefs.tmdbKey, installed, locale.country.ifBlank { "US" }, locale.toLanguageTag(), today, api, wikidata, mode, genre, decade) {
                     android.util.Log.i("Releases", it)
                 }
-                android.util.Log.i("Releases", "services=${installed.size} titles=${titles.size} upcoming=${titles.count { it.upcoming }}")
-                if (force && titles.isEmpty()) {
-                    Toast.makeText(this@MainActivity, getString(R.string.releases_error, getString(R.string.releases_nothing)), Toast.LENGTH_LONG).show()
-                }
-                prefs.releasesCache = Releases.toJson(titles)
-                prefs.releasesDate = stamp
-                renderReleases(titles)
+                android.util.Log.i("Releases", "list=${mode.key} services=${installed.size} titles=${titles.size} upcoming=${titles.count { it.upcoming }}")
+                prefs.storeReleases(mode.key, Releases.toJson(titles), stamp)
+                if (titles.isEmpty()) status = getString(R.string.releases_nothing)
+                if (stamp == currentStamp()) renderReleases(titles, mode)
             } catch (e: Releases.Failure) {
                 android.util.Log.w("Releases", e.message ?: "failed")
+                status = e.message ?: getString(R.string.releases_failed)
                 if (force) Toast.makeText(this@MainActivity, getString(R.string.releases_error, e.message), Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 android.util.Log.w("Releases", "failed: ${e.javaClass.simpleName}")
+                status = getString(R.string.releases_failed)
             } finally {
                 releasesBusy = false
+                // Another list was chosen while this one was on its way: fetch that one now.
+                if (stamp != currentStamp()) { lastReleasesAt = 0L; refreshReleases(force = false) }
+                else showReleasesTitle(status)
             }
         }
     }
 
-    private fun renderReleases(titles: List<Releases.Title>) {
+    /** Names the list now chosen, the day and the fetching logic: what a stored or arriving row must match to be shown. */
+    private fun currentStamp(): String {
+        val mode = releasesMode()
+        return "${LocalDate.now()} v${Releases.VERSION}" + if (mode == Releases.Mode.GENRE) " ${releasesGenre().key}/${prefs.releasesDecade}" else ""
+    }
+
+    private fun renderReleases(titles: List<Releases.Title>, mode: Releases.Mode) {
         val inflater = LayoutInflater.from(this)
         val hadFocus = currentFocus?.let { releasesRow.indexOfChild(it) } ?: -1
         releasesRow.removeAllViews()
@@ -2127,12 +2292,19 @@ class MainActivity : Activity() {
         val day = java.time.format.DateTimeFormatter.ofPattern("d MMM")
         for (title in titles) {
             val card = inflater.inflate(R.layout.item_release, releasesRow, false)
+            val kind = getString(if (title.tv) R.string.releases_series else R.string.releases_film)
             card.findViewById<TextView>(R.id.releaseService).text =
-                getString(R.string.releases_service_and_kind, title.service, getString(if (title.tv) R.string.releases_series else R.string.releases_film))
+                getString(R.string.releases_service_and_kind, title.service.ifBlank { getString(R.string.releases_elsewhere) }, kind)
             card.findViewById<TextView>(R.id.releaseTitle).text = title.name
-            card.findViewById<TextView>(R.id.releaseWhen).text =
-                if (title.upcoming) getString(R.string.releases_from, runCatching { LocalDate.parse(title.date).format(day) }.getOrDefault(title.date))
-                else getString(R.string.releases_new)
+            card.findViewById<TextView>(R.id.releaseWhen).text = when {
+                title.upcoming -> getString(R.string.releases_from, runCatching { LocalDate.parse(title.date).format(day) }.getOrDefault(title.date))
+                mode == Releases.Mode.NEW -> getString(R.string.releases_new)
+                // The other lists hold titles of any age: say how old, and how well liked.
+                else -> listOfNotNull(
+                    if (title.rating > 0) "\u2605 " + String.format(java.util.Locale.getDefault(), "%.1f", title.rating) else null,
+                    title.date.take(4),
+                ).joinToString("  \u00B7  ")
+            }
             card.findViewById<View>(R.id.releaseDirect).visibility = if (opensDirectly(title)) View.VISIBLE else View.GONE
             val image = card.findViewById<ImageView>(R.id.releaseImage)
             scope.launch {
@@ -2143,9 +2315,12 @@ class MainActivity : Activity() {
             card.setOnClickListener { openRelease(title) }
             releasesRow.addView(card)
         }
-        releasesBlock.visibility = if (titles.isEmpty()) View.GONE else View.VISIBLE
+        showReleasesTitle(if (titles.isEmpty()) getString(R.string.releases_nothing) else "")
         if (hadFocus in 0 until releasesRow.childCount) releasesRow.getChildAt(hadFocus).requestFocus()
-        scope.launch(Dispatchers.IO) { WallpaperService.prune(this@MainActivity, titles.map { images + it.image }, "releases") }
+        // Pictures of every list fetched today are kept, so going back to a list does not fetch them again.
+        val today = LocalDate.now()
+        val keep = Releases.Mode.values().flatMap { Releases.fromJson(prefs.releasesCache(it.key), today) }.map { images + it.image } + titles.map { images + it.image }
+        scope.launch(Dispatchers.IO) { WallpaperService.prune(this@MainActivity, keep, "releases") }
     }
 
     /**
@@ -2154,16 +2329,20 @@ class MainActivity : Activity() {
      * open at its front page) the card shows what it is, with a button into the app.
      */
     private fun openRelease(title: Releases.Title) {
-        val svc = Releases.SERVICES.firstOrNull { it.label == title.service } ?: return
-        if (opensDirectly(title)) { launchRelease(title, svc); return }
+        val svc = Releases.SERVICES.firstOrNull { it.label == title.service }
+        if (svc != null && opensDirectly(title)) { launchRelease(title, svc); return }
         val day = runCatching { LocalDate.parse(title.date).format(DateTimeFormatter.ofPattern("d MMMM yyyy")) }.getOrDefault(title.date)
         val kind = getString(if (title.tv) R.string.releases_series else R.string.releases_film)
-        val line = getString(R.string.releases_service_and_kind, svc.label, kind) + " · " +
+        val line = getString(R.string.releases_service_and_kind, svc?.label ?: getString(R.string.releases_elsewhere), kind) + " · " +
             (if (title.upcoming) getString(R.string.releases_from, day) else day)
         dialog().setTitle(title.name)
             .setMessage(listOf(line, title.overview.ifBlank { getString(R.string.releases_no_overview) },
-                if (title.upcoming) getString(R.string.releases_not_out) else getString(R.string.releases_front_page, svc.label)).joinToString("\n\n"))
-            .setPositiveButton(getString(R.string.releases_open, svc.label)) { _, _ -> launchRelease(title, svc) }
+                when {
+                    svc == null -> getString(R.string.releases_not_on_apps)
+                    title.upcoming -> getString(R.string.releases_not_out)
+                    else -> getString(R.string.releases_front_page, svc.label)
+                }).joinToString("\n\n"))
+            .apply { if (svc != null) setPositiveButton(getString(R.string.releases_open, svc.label)) { _, _ -> launchRelease(title, svc) } }
             .setNegativeButton(R.string.phone_setup_close, null)
             .show()
     }
@@ -2911,6 +3090,8 @@ class MainActivity : Activity() {
         const val SETTLE_ABOVE_DP = 46
         const val SETTLE_BELOW_DP = 16
         const val SETTLE_SIDE_DP = 44
+        /** Set across a restart of the screen that Settings asked for; see [restart]. */
+        private var resumeSettingsAt: Int? = null
         const val CARDS_STANDARD = "standard"
         const val CARDS_GLASS = "glass"
         const val CARDS_CLEAR = "clear"

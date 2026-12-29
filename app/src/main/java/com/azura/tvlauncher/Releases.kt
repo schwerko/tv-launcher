@@ -41,6 +41,8 @@ object Releases {
     private const val LEAD_ROUNDS = 2
     const val MAX_CARDS = 18
     private const val MAX_OVERVIEW = 500
+    private const val TOP_MIN_VOTES = 500
+    private const val PER_SERVICE_RANKED = 6
 
     /**
      * A streaming app: its packages (TV edition first), the names TMDB lists it under (ids are
@@ -104,6 +106,8 @@ object Releases {
         val overview: String = "",
         /** A link that opens this very title in its service's app, when one is known; else blank. */
         val link: String = "",
+        /** TMDB's average vote out of ten, or 0 when it has none. */
+        val rating: Double = 0.0,
     )
 
     /**
@@ -118,7 +122,23 @@ object Releases {
     }
 
     /** Bump when what is fetched changes, so a stored row from the older logic is fetched afresh. */
-    const val VERSION = 5
+    const val VERSION = 7
+
+    /** What the row shows; chosen with the button that is the row's title. */
+    enum class Mode(val key: String) {
+        /** Recent films and new series on the installed services, and series announced by their networks. */
+        NEW("new"),
+        /** What the world is watching this week, whichever service it is on; each title is then looked up on the installed ones. */
+        TRENDING("trending"),
+        /** The most looked-for titles on the installed services, of any age. */
+        POPULAR("popular"),
+        /** The best-rated titles on the installed services, among those with enough votes to mean something. */
+        TOP("top"),
+        /** One kind of film and series on the installed services, from one decade or from any time. */
+        GENRE("genre");
+
+        companion object { fun of(key: String) = values().firstOrNull { it.key == key } ?: NEW }
+    }
 
     /** TMDB hands out a short v3 key and a long read-access token; either may be pasted in. */
     fun isShortKey(key: String) = Regex("[0-9a-fA-F]{32}").matches(key.trim())
@@ -154,16 +174,123 @@ object Releases {
     /** Reads one result page. Entries without a picture, a name or a date are left out; an upright poster stands in for a missing wide picture. */
     fun parse(json: String, tv: Boolean, service: String, today: LocalDate): List<Title> {
         val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { i -> item(results.getJSONObject(i), tv, service, today) }
+    }
+
+    private fun item(o: JSONObject, tv: Boolean, service: String, today: LocalDate): Title? {
+        val name = text(o, if (tv) "name" else "title")
+        val date = text(o, if (tv) "first_air_date" else "release_date")
+        val image = text(o, "backdrop_path").ifBlank { text(o, "poster_path") }
+        val day = runCatching { LocalDate.parse(date) }.getOrNull()
+        return if (name.isBlank() || image.isBlank() || day == null || !o.has("id")) null
+        else Title(o.getInt("id"), name, date, image, tv, service, day.isAfter(today), o.optDouble("popularity", 0.0),
+            text(o, "overview").take(MAX_OVERVIEW), rating = o.optDouble("vote_average", 0.0))
+    }
+
+    // ---- The other lists ---------------------------------------------------------------------
+
+    const val TRENDING_PATH = "/trending/all/week"
+
+    /**
+     * A kind of film and series to choose in the row. TMDB numbers its genres separately for
+     * films and for series and cuts them differently (films have "Action" and "Adventure", series
+     * one "Action & Adventure"), so each choice here names the numbers on both sides; an empty
+     * side means TMDB has no such genre there. The numbers are TMDB's own and have not changed in years.
+     */
+    class Genre(val key: String, val film: List<Int>, val tv: List<Int>)
+
+    /** In the order of the `release_genres` names in the resources. */
+    val GENRES = listOf(
+        Genre("action", listOf(28, 12), listOf(10759)),
+        Genre("comedy", listOf(35), listOf(35)),
+        Genre("drama", listOf(18), listOf(18)),
+        Genre("crime", listOf(80), listOf(80)),
+        Genre("mystery", listOf(9648), listOf(9648)),
+        Genre("thriller", listOf(53), emptyList()),
+        Genre("horror", listOf(27), emptyList()),
+        Genre("scifi", listOf(878, 14), listOf(10765)),
+        Genre("romance", listOf(10749), emptyList()),
+        Genre("animation", listOf(16), listOf(16)),
+        Genre("family", listOf(10751), listOf(10751, 10762)),
+        Genre("documentary", listOf(99), listOf(99)),
+        Genre("history", listOf(36, 10752), listOf(10768)),
+        Genre("western", listOf(37), listOf(37)),
+        Genre("music", listOf(10402), emptyList()),
+        Genre("reality", emptyList(), listOf(10764)),
+    )
+
+    /** The first year of each decade on offer; 0 is any time, and the last stands for everything before 1970. */
+    val DECADES = listOf(0, 2020, 2010, 2000, 1990, 1980, 1970, 1960)
+
+    /** The first and last day a decade choice covers, or null for any time. */
+    fun decadeSpan(decade: Int): Pair<LocalDate, LocalDate>? = when {
+        decade <= 0 -> null
+        decade <= 1960 -> LocalDate.of(1900, 1, 1) to LocalDate.of(1969, 12, 31)
+        else -> LocalDate.of(decade, 1, 1) to LocalDate.of(decade + 9, 12, 31)
+    }
+
+    /** The most looked-for titles of some genres on these providers, from a span of years if one is given. */
+    fun genrePath(tv: Boolean, providers: List<Int>, genres: List<Int>, region: String, language: String, span: Pair<LocalDate, LocalDate>?): String {
+        val date = if (tv) "first_air_date" else "primary_release_date"
+        return "/discover/${if (tv) "tv" else "movie"}" +
+            "?with_watch_providers=${providers.joinToString("%7C")}" +
+            "&watch_region=${enc(region)}&with_watch_monetization_types=flatrate" +
+            "&with_genres=${genres.joinToString("%7C")}" +
+            (if (span == null) "" else "&$date.gte=${span.first}&$date.lte=${span.second}") +
+            "&sort_by=popularity.desc&include_adult=false&language=${enc(language)}&page=1"
+    }
+
+    /** Titles on these providers of any age: the most looked-for, or the best rated among those with enough votes. */
+    fun rankedPath(tv: Boolean, providers: List<Int>, region: String, language: String, top: Boolean): String =
+        "/discover/${if (tv) "tv" else "movie"}" +
+            "?with_watch_providers=${providers.joinToString("%7C")}" +
+            "&watch_region=${enc(region)}&with_watch_monetization_types=flatrate" +
+            (if (top) "&sort_by=vote_average.desc&vote_count.gte=$TOP_MIN_VOTES" else "&sort_by=popularity.desc") +
+            "&include_adult=false&language=${enc(language)}&page=1"
+
+    /** A trending page, which mixes films, series and people, in its own order. People are left out; no service is known yet. */
+    fun trending(json: String, today: LocalDate): List<Title> {
+        val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i ->
             val o = results.getJSONObject(i)
-            val name = text(o, if (tv) "name" else "title")
-            val date = text(o, if (tv) "first_air_date" else "release_date")
-            val image = text(o, "backdrop_path").ifBlank { text(o, "poster_path") }
-            val day = runCatching { LocalDate.parse(date) }.getOrNull()
-            if (name.isBlank() || image.isBlank() || day == null || !o.has("id")) null
-            else Title(o.getInt("id"), name, date, image, tv, service, day.isAfter(today), o.optDouble("popularity", 0.0),
-                text(o, "overview").take(MAX_OVERVIEW))
+            when (o.optString("media_type")) {
+                "movie" -> item(o, false, "", today)
+                "tv" -> item(o, true, "", today)
+                else -> null
+            }
         }
+    }
+
+    fun watchPath(title: Title): String = "/${if (title.tv) "tv" else "movie"}/${title.id}/watch/providers"
+
+    /**
+     * Which of the services (label to its provider ids) streams a title in a country, from the
+     * title's watch-providers answer; blank when none does (it may be for rent, in cinemas, or elsewhere).
+     */
+    fun serviceIn(watchJson: String, region: String, services: List<Pair<String, List<Int>>>): String = runCatching {
+        val here = JSONObject(watchJson).optJSONObject("results")?.optJSONObject(region.uppercase()) ?: return ""
+        val on = HashSet<Int>()
+        for (kind in listOf("flatrate", "free", "ads")) {
+            val list = here.optJSONArray(kind) ?: continue
+            for (i in 0 until list.length()) on += list.getJSONObject(i).optInt("provider_id", -1)
+        }
+        services.firstOrNull { (_, ids) -> ids.any { it in on } }?.first.orEmpty()
+    }.getOrDefault("")
+
+    /** The services taking turns, each giving its best by [score], a title appearing once. */
+    fun takeTurns(perService: List<List<Title>>, each: Int, limit: Int = MAX_CARDS, score: (Title) -> Double): List<Title> {
+        val seen = HashSet<Pair<Boolean, Int>>()
+        val out = ArrayList<Title>()
+        val queues = perService.map { list -> ArrayDeque(list.distinctBy { it.tv to it.id }.sortedByDescending(score)) }
+        var round = 0
+        while (round < each && queues.any { it.isNotEmpty() }) {
+            for (q in queues) {
+                // A title another service already gave is passed over, so this one still gets its turn.
+                while (q.isNotEmpty()) { val t = q.removeFirst(); if (seen.add(t.tv to t.id)) { out += t; break } }
+            }
+            round++
+        }
+        return out.take(limit)
     }
 
     // ---- Opening the title itself ------------------------------------------------------------
@@ -234,7 +361,7 @@ object Releases {
         titles.forEach { t ->
             put(JSONObject().put("id", t.id).put("name", t.name).put("date", t.date).put("image", t.image)
                 .put("tv", t.tv).put("service", t.service).put("upcoming", t.upcoming).put("popularity", t.popularity)
-                .put("overview", t.overview).put("link", t.link))
+                .put("overview", t.overview).put("link", t.link).put("rating", t.rating))
         }
     }.toString()
 
@@ -245,7 +372,7 @@ object Releases {
             val o = a.getJSONObject(i)
             val date = o.getString("date")
             Title(o.getInt("id"), o.getString("name"), date, o.getString("image"), o.getBoolean("tv"), o.getString("service"),
-                LocalDate.parse(date).isAfter(today), o.optDouble("popularity", 0.0), o.optString("overview"), o.optString("link"))
+                LocalDate.parse(date).isAfter(today), o.optDouble("popularity", 0.0), o.optString("overview"), o.optString("link"), o.optDouble("rating", 0.0))
         }
     }.getOrDefault(emptyList())
 
@@ -258,14 +385,16 @@ object Releases {
      */
     suspend fun fetch(
         key: String, services: List<Service>, region: String, language: String, today: LocalDate,
-        api: String = API, wikidata: String = WIKIDATA,
+        api: String = API, wikidata: String = WIKIDATA, mode: Mode = Mode.NEW,
+        /** For [Mode.GENRE]: which kind, and the first year of the decade (0 for any time). */
+        genre: Genre? = null, decade: Int = 0,
         /** Told, per service, how many provider entries matched and how many titles each list held: counts and the service's name only. */
         note: (String) -> Unit = {},
     ): List<Title> = withContext(Dispatchers.IO) {
         if (services.isEmpty()) return@withContext emptyList()
         val movieProviders = get(api, "/watch/providers/movie?watch_region=${enc(region)}&language=${enc(language)}", key)
         val tvProviders = get(api, "/watch/providers/tv?watch_region=${enc(region)}&language=${enc(language)}", key)
-        val lists = services.map { svc ->
+        val lists = if (mode != Mode.NEW) emptyList() else services.map { svc ->
             val found = ArrayList<Title>()
             val filmIds = providerIds(movieProviders, svc.names)
             val tvIds = providerIds(tvProviders, svc.names)
@@ -293,7 +422,47 @@ object Releases {
             if (filmIds.isEmpty() && tvIds.isEmpty()) note("${svc.label}: no entry by that name; TMDB lists ${similarNames(movieProviders, svc.label)}")
             found
         }
-        val row = arrange(lists)
+        val row = when (mode) {
+            Mode.NEW -> arrange(lists)
+            Mode.POPULAR, Mode.TOP -> {
+                val top = mode == Mode.TOP
+                val ranked = services.map { svc ->
+                    val found = ArrayList<Title>()
+                    val filmIds = providerIds(movieProviders, svc.names)
+                    val tvIds = providerIds(tvProviders, svc.names)
+                    if (filmIds.isNotEmpty()) found += parse(get(api, rankedPath(false, filmIds, region, language, top), key), false, svc.label, today)
+                    if (tvIds.isNotEmpty()) found += parse(get(api, rankedPath(true, tvIds, region, language, top), key), true, svc.label, today)
+                    note("${svc.label}: ${mode.key} found=${found.size}")
+                    found.filter { !it.upcoming }
+                }
+                takeTurns(ranked, PER_SERVICE_RANKED) { if (top) it.rating else it.popularity }
+            }
+            Mode.GENRE -> {
+                val kind = genre ?: GENRES.first()
+                val span = decadeSpan(decade)
+                val found = services.map { svc ->
+                    val list = ArrayList<Title>()
+                    val filmIds = providerIds(movieProviders, svc.names)
+                    val tvIds = providerIds(tvProviders, svc.names)
+                    if (filmIds.isNotEmpty() && kind.film.isNotEmpty()) list += parse(get(api, genrePath(false, filmIds, kind.film, region, language, span), key), false, svc.label, today)
+                    if (tvIds.isNotEmpty() && kind.tv.isNotEmpty()) list += parse(get(api, genrePath(true, tvIds, kind.tv, region, language, span), key), true, svc.label, today)
+                    note("${svc.label}: genre ${kind.key} decade=$decade found=${list.size}")
+                    list.filter { !it.upcoming }
+                }
+                takeTurns(found, PER_SERVICE_RANKED) { it.popularity }
+            }
+            Mode.TRENDING -> {
+                val ids = services.map { svc -> svc.label to (providerIds(movieProviders, svc.names) + providerIds(tvProviders, svc.names)).distinct() }
+                val found = trending(get(api, "$TRENDING_PATH?language=${enc(language)}", key), today).take(MAX_CARDS)
+                // Trending says what, not where: ask for each title which of the installed services has it.
+                val placed = found.map { t ->
+                    val where = runCatching { serviceIn(get(api, watchPath(t), key), region, ids) }.getOrDefault("")
+                    t.copy(service = where)
+                }
+                note("trending found=${found.size} on installed services=${placed.count { it.service.isNotBlank() }}")
+                placed
+            }
+        }
         // Where a service only opens a title by its own id, ask Wikidata for the ids. Failing that, the row is as it was.
         val linkable = row.filter { t -> services.any { it.label == t.service && it.exact != null } }
         if (linkable.isEmpty()) return@withContext row
