@@ -36,6 +36,8 @@ class SetupServer(
     private val onRestore: (String) -> Boolean = { false },
     /** Offers the TMDB key field; only trial builds pass true (see Releases). */
     private val tmdb: Boolean = false,
+    /** Offers the football-data.org key field; only trial builds pass true (see Football). */
+    private val football: Boolean = false,
 ) {
     val code: String = "%04d".format(SecureRandom().nextInt(10_000))
     @Volatile var address: String = ""
@@ -183,6 +185,7 @@ class SetupServer(
         sb.append(field("claude_key", "Anthropic API key (console.anthropic.com)", "sk-ant-…", values, set))
         sb.append(field("cielo_key", "Cielo API key (home.cielowigle.com › Home Assistant)", "", values, set))
         sb.append(field("unsplash_key", "Unsplash access key (unsplash.com/developers)", "", values, set))
+        if (football) sb.append(field("football_key", "football-data.org key, for more leagues in the trial Football row (free: football-data.org › register)", "", values, set))
         if (tmdb) sb.append(field("tmdb_key", "TMDB key, for the trial New and coming up row (themoviedb.org › Settings › API: the API Read Access Token, or the API Key)", "", values, set))
         sb.append("<h2>Mitsubishi Comfort air conditioners</h2>")
         sb.append("<p class=\"sub\">Sign in once so the TV can fetch each unit's local key; the password is used for this one sign-in and not kept. After that the TV talks to the units directly on your network.</p>")
@@ -218,7 +221,7 @@ class SetupServer(
     companion object {
         private const val TAG = "SetupServer"
         private const val MAX_FAILURES = 5
-        val SECRETS = setOf("gemini_key", "claude_key", "cielo_key", "unsplash_key", "tmdb_key", "ha_token", "kumo_password")
+        val SECRETS = setOf("gemini_key", "claude_key", "cielo_key", "unsplash_key", "tmdb_key", "football_key", "ha_token", "kumo_password")
         private const val HEAD = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
             "<title>TV Launcher setup</title><style>" +
             "body{margin:0;background:#14161b;color:#f2f1ec;font:16px/1.45 -apple-system,Roboto,Helvetica,Arial,sans-serif}" +

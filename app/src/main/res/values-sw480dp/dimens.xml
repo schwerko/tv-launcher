@@ -6,6 +6,7 @@
     <dimen name="tile_width">144dp</dimen>
     <dimen name="tile_banner_height">74dp</dimen>
     <dimen name="event_card_width">136dp</dimen>
+    <dimen name="match_card_width">172dp</dimen>
     <dimen name="clock_text">46sp</dimen>
     <dimen name="date_text">18sp</dimen>
     <dimen name="weather_temp_text">36sp</dimen>

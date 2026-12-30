@@ -324,6 +324,9 @@ Focus the **Settings** button at the top right and press OK:
   of Settings. People who bought the app when it was paid never get the home button.
 - New and coming up (trial builds only, see NEXT_STEPS.md §6b): recent films and new series on the streaming apps
   that are installed, from TMDB with your own TMDB key. Not in the Google Play version.
+- Football this week (trial builds only, see NEXT_STEPS.md §6c): a league's matches for the next seven days in your
+  own time, where each is usually shown in the United States, and the whole week as a grid. The Premier League and
+  the Championship need no key; a free football-data.org key adds eight more competitions.
 - About, credits and privacy: the version, the data credits (Open-Meteo, Wikimedia Commons, Unsplash) and the privacy summary.
 - Android settings: shortcut into system settings.
 - Choose default launcher: Android's launcher picker, with the computer steps Google TV needs first.

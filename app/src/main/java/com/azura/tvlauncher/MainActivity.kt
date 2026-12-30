@@ -69,6 +69,12 @@ class MainActivity : Activity() {
     private lateinit var releasesBlock: View
     private lateinit var releasesRow: LinearLayout
     private lateinit var releasesTitle: TextView
+    private lateinit var footballBlock: View
+    private lateinit var footballRow: LinearLayout
+    private lateinit var footballTitle: TextView
+    private var lastFootballAt = 0L
+    private var footballBusy = false
+    private var footballWeek: List<Football.Match> = emptyList()
     private lateinit var haScroll: View
     private lateinit var haRow: LinearLayout
     private lateinit var tonightCard: View
@@ -213,6 +219,10 @@ class MainActivity : Activity() {
         releasesRow = findViewById(R.id.releasesRow)
         releasesTitle = findViewById(R.id.releasesTitle)
         releasesTitle.setOnClickListener { chooseReleasesMode() }
+        footballBlock = findViewById(R.id.footballBlock)
+        footballRow = findViewById(R.id.footballRow)
+        footballTitle = findViewById(R.id.footballTitle)
+        footballTitle.setOnClickListener { chooseLeague() }
         haScroll = findViewById(R.id.haScroll)
         haRow = findViewById(R.id.haRow)
         tonightCard = findViewById(R.id.tonightCard)
@@ -713,6 +723,12 @@ class MainActivity : Activity() {
             }) to { showCalendarSettings() },
             getString(R.string.setting_news, newsSummary()) to { showNewsChooser() },
         ) + listOfNotNull<Pair<String, () -> Unit>>(
+            if (BuildConfig.SPORTS_TRIAL) getString(R.string.setting_football,
+                getString(if (prefs.footballEnabled) R.string.releases_on else R.string.releases_off)) to {
+                prefs.footballEnabled = !prefs.footballEnabled
+                lastFootballAt = 0L
+                refreshFootball(force = false)
+            } else null,
             if (BuildConfig.TMDB_TRIAL) getString(R.string.setting_releases, getString(when {
                 prefs.tmdbKey.isBlank() -> R.string.releases_needs_key
                 prefs.releasesEnabled -> R.string.releases_on
@@ -1390,12 +1406,14 @@ class MainActivity : Activity() {
                     if (prefs.cieloApiKey.isNotBlank()) add("cielo_key")
                     if (prefs.unsplashKey.isNotBlank()) add("unsplash_key")
                     if (prefs.tmdbKey.isNotBlank()) add("tmdb_key")
+                    if (prefs.footballKey.isNotBlank()) add("football_key")
                     if (prefs.haToken.isNotBlank()) add("ha_token")
                 }
             },
             onSave = { values -> runOnUiThread { applyPhoneSetup(values); status.text = getString(R.string.phone_setup_saved, clockText(LocalTime.now())) } },
             backup = { prefs.exportBackup(BuildConfig.VERSION_NAME) },
             tmdb = BuildConfig.TMDB_TRIAL,
+            football = BuildConfig.SPORTS_TRIAL,
             onRestore = { text ->
                 val values = Backup.read(text)
                 if (values != null) runOnUiThread {
@@ -1434,6 +1452,7 @@ class MainActivity : Activity() {
         v["wallpaper_urls"]?.let { val joined = it.split(Regex("\\s+")).filter { u -> u.isNotBlank() }.joinToString(" "); if (joined.isNotBlank()) { prefs.wallpaper = joined; wallpaper = true } }
         v["unsplash_key"]?.let { prefs.unsplashKey = it; prefs.wallpaper = WallpaperService.UNSPLASH; wallpaper = true }
         v["gemini_key"]?.let { prefs.geminiApiKey = it; ask = true }
+        if (BuildConfig.SPORTS_TRIAL) v["football_key"]?.let { prefs.footballKey = it; lastFootballAt = 0L; refreshFootball(force = true) }
         if (BuildConfig.TMDB_TRIAL) v["tmdb_key"]?.let { prefs.tmdbKey = it; prefs.releasesEnabled = true; refreshReleases(force = true) }
         v["claude_key"]?.let { prefs.claudeApiKey = it; ask = true }
         v["cielo_key"]?.let {
@@ -1511,6 +1530,7 @@ class MainActivity : Activity() {
         if (!(background && newsRow.hasFocus())) refreshNews(force)
         // Never forced from here: one fetch a day is enough, whatever else is being refreshed.
         if (!(background && releasesRow.hasFocus())) refreshReleases(force = false)
+        if (!(background && footballRow.hasFocus())) refreshFootball(force = false)
         if (!(background && tonightCard.hasFocus())) refreshTonight(force)
         if (!(background && agendaRow.hasFocus())) refreshAgenda(force)
     }
@@ -2162,6 +2182,210 @@ class MainActivity : Activity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 .onFailure { Toast.makeText(this, R.string.news_no_youtube, Toast.LENGTH_SHORT).show() }
         }
+    }
+
+    // ---- Football this week (a trial, compiled in but off unless built with -Psports=true) ------
+
+    private fun footballLeague() = Football.league(prefs.footballLeague).let { chosen ->
+        // A league that needed the key falls back to the first one once the key is gone.
+        if (chosen in Football.available(prefs.footballKey.isNotBlank())) chosen else Football.LEAGUES.first()
+    }
+
+    /** Where-to-watch is a table for the United States, so it is shown only on a TV set to that country. */
+    private fun footballWhere(league: Football.League): String =
+        if (java.util.Locale.getDefault().country == "US") Football.usuallyOn(league) else ""
+
+    private fun showFootballTitle(status: String = "") {
+        footballTitle.text = footballLeague().name + " \u25BE" + if (status.isBlank()) "" else "  \u00B7  $status"
+    }
+
+    private fun chooseLeague() {
+        val hasKey = prefs.footballKey.isNotBlank()
+        val leagues = Football.available(hasKey)
+        val labels = leagues.map { it.name } + if (hasKey) emptyList() else listOf(getString(R.string.football_more))
+        dialog().setTitle(R.string.football_choose)
+            .setSingleChoiceItems(labels.toTypedArray(), leagues.indexOf(footballLeague())) { d, which ->
+                d.dismiss()
+                if (which >= leagues.size) {
+                    dialog().setTitle(R.string.football_more).setMessage(R.string.football_more_text)
+                        .setPositiveButton(R.string.setting_phone_setup) { _, _ -> showPhoneSetup() }
+                        .setNegativeButton(R.string.phone_setup_close, null).show()
+                    return@setSingleChoiceItems
+                }
+                if (leagues[which].key == footballLeague().key) return@setSingleChoiceItems
+                prefs.footballLeague = leagues[which].key
+                footballRow.removeAllViews()
+                lastFootballAt = 0L
+                refreshFootball(force = false)
+            }
+            .show()
+    }
+
+    private fun refreshFootball(force: Boolean) {
+        if (!BuildConfig.SPORTS_TRIAL || !prefs.footballEnabled) {
+            footballBlock.visibility = View.GONE
+            return
+        }
+        footballBlock.visibility = View.VISIBLE
+        val today = LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val league = footballLeague()
+        val key = prefs.footballKey
+        // A stored week belongs to one day, one league and one source.
+        val stamp = "$today ${league.key} ${if (key.isBlank()) "open" else "fd"}"
+        val fresh = prefs.footballStamp(league.key) == stamp
+        if (footballRow.childCount == 0 && fresh) renderFootball(Football.thisWeek(Football.fromJson(prefs.footballCache(league.key)), today, zone), league, key.isNotBlank() && league.fdCode != null)
+        if (fresh && !force) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (footballBusy || (!force && lastFootballAt != 0L && now - lastFootballAt < FAILED_RETRY_MS)) return
+        lastFootballAt = now
+        footballBusy = true
+        if (footballRow.childCount == 0) showFootballTitle(getString(R.string.releases_loading))
+        val open = prefs.footballOpenOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Football.OPEN
+        val fd = prefs.footballFdOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Football.FD
+        scope.launch {
+            var status = ""
+            try {
+                val (week, fromFd) = Football.fetch(league, key, today, zone, open, fd)
+                android.util.Log.i("Football", "league=${league.key} source=${if (fromFd) "football-data" else "openfootball"} matches=${week.size} timed=${week.count { it.timed }}")
+                prefs.storeFootball(league.key, Football.toJson(week), stamp)
+                if (league.key == footballLeague().key) renderFootball(week, league, fromFd)
+            } catch (e: Football.Failure) {
+                android.util.Log.w("Football", e.message ?: "failed")
+                status = e.message ?: getString(R.string.releases_failed)
+                if (force) Toast.makeText(this@MainActivity, "${league.name}: ${e.message}", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("Football", "failed: ${e.javaClass.simpleName}")
+                status = getString(R.string.releases_failed)
+            } finally {
+                footballBusy = false
+                if (league.key != footballLeague().key) { lastFootballAt = 0L; refreshFootball(force = false) }
+                else if (status.isNotBlank()) showFootballTitle(status)
+            }
+        }
+    }
+
+    private fun matchDay(match: Football.Match, today: LocalDate): String {
+        val day = java.time.Instant.ofEpochMilli(match.kickoff).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return when (day) {
+            today -> getString(R.string.today)
+            today.plusDays(1) -> getString(R.string.tomorrow)
+            else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+        }
+    }
+
+    private fun matchTime(match: Football.Match): String = when {
+        match.score.isNotBlank() -> match.score
+        !match.timed -> getString(R.string.football_tbc)
+        else -> clockText(java.time.Instant.ofEpochMilli(match.kickoff).atZone(java.time.ZoneId.systemDefault()).toLocalTime())
+    }
+
+    private fun renderFootball(week: List<Football.Match>, league: Football.League, fromFd: Boolean) {
+        footballWeek = week
+        val inflater = LayoutInflater.from(this)
+        val hadFocus = currentFocus?.let { footballRow.indexOfChild(it) } ?: -1
+        footballRow.removeAllViews()
+        val today = LocalDate.now()
+        val where = footballWhere(league)
+        for (match in week) {
+            val card = inflater.inflate(R.layout.item_match, footballRow, false)
+            card.findViewById<TextView>(R.id.matchDay).text = matchDay(match, today)
+            card.findViewById<TextView>(R.id.matchTime).text = matchTime(match)
+            card.findViewById<TextView>(R.id.matchHome).text = match.home
+            card.findViewById<TextView>(R.id.matchAway).text = match.away
+            card.findViewById<TextView>(R.id.matchWhere).apply {
+                text = where
+                visibility = if (where.isBlank()) View.GONE else View.VISIBLE
+            }
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { showMatch(match) }
+            footballRow.addView(card)
+        }
+        if (week.isNotEmpty()) {
+            // The whole week on one screen, as the calendar row offers.
+            val card = inflater.inflate(R.layout.item_match, footballRow, false)
+            card.findViewById<TextView>(R.id.matchDay).text = league.name
+            card.findViewById<TextView>(R.id.matchTime).setText(R.string.football_week)
+            card.findViewById<TextView>(R.id.matchHome).text = resources.getQuantityString(R.plurals.football_matches, week.size, week.size)
+            card.findViewById<View>(R.id.matchAway).visibility = View.GONE
+            card.findViewById<View>(R.id.matchWhere).visibility = View.GONE
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { showFootballWeek() }
+            footballRow.addView(card)
+        }
+        findViewById<TextView>(R.id.footballSource).text = if (fromFd) Football.FD_CREDIT else Football.OPEN_CREDIT
+        showFootballTitle(if (week.isEmpty()) getString(R.string.football_none) else "")
+        if (hadFocus in 0 until footballRow.childCount) footballRow.getChildAt(hadFocus).requestFocus()
+    }
+
+    /** The app on this TV whose name matches, if there is one. */
+    private fun appNamed(name: Regex): AppInfo? = allApps.firstOrNull { name.matches(it.label) }
+
+    /** A match: when it is, and where it is usually shown, with a way into the apps for that which are on this TV. */
+    private fun showMatch(match: Football.Match) {
+        val league = Football.league(match.league)
+        val day = java.time.Instant.ofEpochMilli(match.kickoff).atZone(java.time.ZoneId.systemDefault())
+        val lines = ArrayList<String>()
+        lines += listOfNotNull(league.name, match.round.takeIf { it.isNotBlank() }).joinToString(" · ")
+        lines += day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())) + " · " +
+            if (match.timed) clockText(day.toLocalTime()) else getString(R.string.football_tbc)
+        if (match.score.isNotBlank()) lines += getString(R.string.football_final, match.score)
+        val outlets = if (java.util.Locale.getDefault().country == "US") league.us.mapNotNull { Football.OUTLETS[it] } else emptyList()
+        // Up to two ways in: the service's own app, and a live-TV app for a channel.
+        val serviceApp = outlets.firstNotNullOfOrNull { o -> o.app?.let { appNamed(it) } }
+        val channel = outlets.firstOrNull { it.app == null }
+        val liveTv = if (channel != null) appNamed(Football.LIVE_TV) else null
+        if (outlets.isNotEmpty()) {
+            lines += getString(R.string.football_where, Football.usuallyOn(league))
+            if (channel != null && liveTv != null) lines += getString(R.string.football_channel, channel.name, liveTv.label)
+        }
+        dialog().setTitle(getString(R.string.football_versus, match.home, match.away))
+            .setMessage(lines.joinToString("\n\n"))
+            .apply {
+                if (serviceApp != null) setPositiveButton(getString(R.string.releases_open, serviceApp.label)) { _, _ -> openApp(serviceApp) }
+                if (liveTv != null) setNeutralButton(getString(R.string.releases_open, liveTv.label)) { _, _ -> openApp(liveTv) }
+            }
+            .setNegativeButton(R.string.phone_setup_close, null)
+            .show()
+    }
+
+    private fun openApp(app: AppInfo) {
+        runCatching { startActivity(app.launchIntent) }.onFailure {
+            Toast.makeText(this, getString(R.string.cannot_open, app.label), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** The week's matches as the calendar's seven-day grid: one column a day, a chip a match. */
+    private fun showFootballWeek() {
+        val week = footballWeek
+        if (week.isEmpty()) return
+        val league = footballLeague()
+        val today = LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val events = week.map { m ->
+            CalendarService.Event(java.time.Instant.ofEpochMilli(m.kickoff).atZone(zone), allDay = !m.timed,
+                title = getString(R.string.football_versus, m.home, m.away), source = league.key)
+        }
+        val byEvent = events.zip(week).toMap()
+        weekDialog?.dismiss()
+        weekDialog = WeekDialog(
+            this,
+            WeekDialog.Colors(panel = themeColor(R.attr.tlCard) or 0xFF000000.toInt(), chip = themeColor(R.attr.tlButtonRest),
+                primary = themeColor(R.attr.tlTextPrimary), secondary = themeColor(R.attr.tlTextSecondary), accent = themeColor(R.attr.tlAccent)),
+            WeekDialog.Labels(
+                title = league.name,
+                more = { n -> getString(R.string.week_more, n) },
+                day = { d -> if (d == today) getString(R.string.today) else d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())) },
+                time = { e, _ -> byEvent[e]?.let { matchTime(it) } ?: "" },
+            ),
+            onEvent = { e -> byEvent[e]?.let { showMatch(it) } },
+            onMore = { day, list ->
+                dialog().setTitle(day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())))
+                    .setItems(list.map { e -> "${byEvent[e]?.let { matchTime(it) }.orEmpty()}  ${e.title}" }.toTypedArray()) { _, which -> byEvent[list[which]]?.let { showMatch(it) } }
+                    .show()
+            },
+        ).show(CalendarService.byDay(events, today, Football.DAYS), today, mapOf(league.key to Cal(league.key, "", 0)))
     }
 
     // ---- New and coming up (TMDB; a trial, compiled in but off unless built with -Ptmdb=true) ----

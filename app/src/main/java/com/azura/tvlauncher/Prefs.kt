@@ -87,6 +87,29 @@ class Prefs(context: Context) {
     fun storeReleases(mode: String, json: String, stamp: String) =
         sp.edit().putString("releases_cache_$mode", json).putString("releases_date_$mode", stamp).apply()
 
+    /** The viewer's own football-data.org key, for more leagues in the trial football row. Never in backups. */
+    var footballKey: String
+        get() = sp.getString("football_key", "") ?: ""
+        set(value) = sp.edit().putString("football_key", value.trim()).apply()
+
+    var footballEnabled: Boolean
+        get() = sp.getBoolean("football_enabled", true)
+        set(value) = sp.edit().putBoolean("football_enabled", value).apply()
+
+    /** A [Football.League] key. */
+    var footballLeague: String
+        get() = sp.getString("football_league", "pl") ?: "pl"
+        set(value) = sp.edit().putString("football_league", value).apply()
+
+    /** The week last fetched for a league, the day it was fetched, and whether it came from football-data.org. */
+    fun footballCache(league: String): String = sp.getString("football_cache_$league", "") ?: ""
+    fun footballStamp(league: String): String = sp.getString("football_date_$league", "") ?: ""
+    fun storeFootball(league: String, json: String, stamp: String) =
+        sp.edit().putString("football_cache_$league", json).putString("football_date_$league", stamp).apply()
+
+    val footballOpenOverride: String get() = sp.getString("football_open", "") ?: ""
+    val footballFdOverride: String get() = sp.getString("football_fd", "") ?: ""
+
     /** For testing against a stand-in server; read in debug builds only. */
     val tmdbApiOverride: String get() = sp.getString("tmdb_api", "") ?: ""
     val tmdbImagesOverride: String get() = sp.getString("tmdb_images", "") ?: ""

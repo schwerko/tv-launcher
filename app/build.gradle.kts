@@ -43,6 +43,10 @@ android {
         // use only. It is a trial for the developer's own TV until TMDB agrees in writing, so it is
         // off unless asked for with -Ptmdb=true, and a bundle (what goes to Google Play) refuses it.
         buildConfigField("boolean", "TMDB_TRIAL", tmdbTrial.toString())
+
+        // "Football this week" (Football.kt): a trial until it has been lived with. Its sources carry no
+        // licence obstacle for a store build, so a bundle may include it once it is wanted there.
+        buildConfigField("boolean", "SPORTS_TRIAL", ((project.findProperty("sports") ?: "false").toString() == "true").toString())
     }
 
     signingConfigs {

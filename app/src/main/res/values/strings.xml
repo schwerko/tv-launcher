@@ -269,6 +269,25 @@
     <string name="releases_not_out">Not out yet.</string>
     <string name="releases_front_page">%1$s has no link for this title yet, so it will open at its front page.</string>
     <string name="releases_no_app">%1$s could not be opened</string>
+    <string name="football_title">Football this week</string>
+    <string name="football_source">Fixtures: openfootball</string>
+    <string name="setting_football">Football this week (trial): %1$s</string>
+    <string name="football_choose">Which league?</string>
+    <string name="football_more">More leagues (free key needed)…</string>
+    <string name="football_more_text">Without a key this row shows the Premier League and the Championship.\n\nA free key from football-data.org adds La Liga, the Bundesliga, Serie A, Ligue 1, the Champions League and more, with exact kick-off times. Register there, then paste the key from your phone: Settings › Set up from your phone.</string>
+    <string name="football_none">No matches in the next seven days</string>
+    <string name="football_tbc">Time to be confirmed</string>
+    <string name="football_usually">Usually on %1$s</string>
+    <string name="football_versus">%1$s v %2$s</string>
+    <string name="football_where_title">Where to watch</string>
+    <string name="football_where">In the United States this competition is usually shown on %1$s. Which of them has this match is decided close to the day, so check there.</string>
+    <string name="football_channel">%1$s is a TV channel; a live-TV app such as %2$s carries it.</string>
+    <string name="football_final">Full time: %1$s</string>
+    <string name="football_week">Full week</string>
+    <plurals name="football_matches">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
     <string name="news_error">Couldn\'t load the news sources</string>
     <string name="news_open">Open article</string>
     <string name="news_channel_latest">Latest videos ▶</string>

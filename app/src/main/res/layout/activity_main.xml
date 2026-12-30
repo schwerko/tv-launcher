@@ -344,6 +344,81 @@
         </HorizontalScrollView>
     </LinearLayout>
 
+    <!-- Football this week: a league's matches and where they are usually shown (trial builds only, see Football.kt). -->
+    <LinearLayout
+        android:id="@+id/footballBlock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical"
+        android:clipChildren="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="@dimen/screen_padding_h"
+            android:paddingEnd="@dimen/screen_padding_h"
+            android:layout_marginBottom="8dp"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- The row's title is a button: it chooses the league. -->
+            <TextView
+                android:id="@+id/footballTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="-8dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:background="@drawable/tile_focus"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:clickable="true"
+                android:text="@string/football_title"
+                android:textSize="15sp"
+                android:textColor="?attr/tlTextSecondary"
+                android:textAllCaps="true"
+                android:letterSpacing="0.08" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/footballSource"
+                android:text="@string/football_source"
+                android:textSize="11sp"
+                android:textColor="?attr/tlTextSecondary" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="@dimen/screen_padding_h"
+            android:paddingEnd="@dimen/screen_padding_h"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:scrollbars="none"
+            android:focusable="false"
+            android:descendantFocusability="afterDescendants">
+
+            <LinearLayout
+                android:id="@+id/footballRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
 
     <TextView
         android:layout_width="wrap_content"

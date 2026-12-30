@@ -51,6 +51,17 @@ Order of steps, because **paid to free cannot be undone**:
    - Netflix, HBO Max and Apple TV ignore a search sent from outside, so a card opens the title's own page where Wikidata lists the service's id for it (looked up by TMDB id at query.wikidata.org; only the ids are sent). First live run: 7 of 12 such titles had one. A title with no link, or not out yet, shows a details panel with a button into the app.
    - Before it could ship: TMDB's approved logo in the credits (only the text notice is there now), and their answer on one shared key versus each user's own.
 
+## 6c. Football this week (a trial, 29 Dec 2026)
+
+A row of a league's matches for the coming seven days, each with where it is usually shown (`Football.kt`). Research behind it: `reports/Sports fixtures and where to watch.md` in the developer's notes.
+
+- Switched on only by `-Psports=true` (`BuildConfig.SPORTS_TRIAL`). Unlike the TMDB row there is no licence obstacle to shipping it: the bundle task accepts the flag. It is held back only until it has been lived with.
+- Fixtures without a key come from openfootball (public domain). Only its English leagues carry real kick-off times, so only the Premier League and the Championship are offered that way.
+- With the viewer's own free football-data.org key ten competitions are offered. Its terms ask for the credit line shown beside the row, and for the key to stay private, so no key is built in.
+- Where-to-watch is a table kept by hand in `Football.LEAGUES` for the United States, 2026-27, shown only on TVs set to that country and worded "usually". Review it every summer: Serie A's US deal ends after 2026-27, and the Premier League is split between Peacock and USA Network match by match.
+- Names in plain text only. No club crests or service logos (Google Play's intellectual property policy).
+- Next, if wanted: one month of TheSportsDB ($9) to see whether its US listings are good enough to name the channel for each match.
+
 ## 6a. If the price model ever changes
 
 From 1.8.0 the app notes on the device that it was in use while it was a paid download (`EarlyBuyer.kt`), so a later version can keep everything unlocked for early buyers. Google Play offers no way to look this up afterwards, and paid-to-free cannot be undone. Order matters: a version that no longer writes the note must be the live one **before** the price changes, or every new free download would count as a buyer. A buyer who loses the note (new TV, reset, reinstall) can be given a one-time promo code for the unlock (up to 500 per quarter).
