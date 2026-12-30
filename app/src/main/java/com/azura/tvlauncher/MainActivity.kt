@@ -2232,9 +2232,9 @@ class MainActivity : Activity() {
         val league = footballLeague()
         val key = prefs.footballKey
         // A stored week belongs to one day, one league and one source.
-        val stamp = "$today ${league.key} ${if (key.isBlank()) "open" else "fd"}"
+        val stamp = "$today ${league.key} ${if (key.isBlank()) "open" else "fd"} v2"
         val fresh = prefs.footballStamp(league.key) == stamp
-        if (footballRow.childCount == 0 && fresh) renderFootball(Football.thisWeek(Football.fromJson(prefs.footballCache(league.key)), today, zone), league, key.isNotBlank() && league.fdCode != null)
+        if (footballRow.childCount == 0 && fresh) renderFootball(Football.fromJson(prefs.footballCache(league.key)), league, key.isNotBlank() && league.fdCode != null)
         if (fresh && !force) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (footballBusy || (!force && lastFootballAt != 0L && now - lastFootballAt < FAILED_RETRY_MS)) return
@@ -2246,8 +2246,8 @@ class MainActivity : Activity() {
         scope.launch {
             var status = ""
             try {
-                val (week, fromFd) = Football.fetch(league, key, today, zone, open, fd)
-                android.util.Log.i("Football", "league=${league.key} source=${if (fromFd) "football-data" else "openfootball"} matches=${week.size} timed=${week.count { it.timed }}")
+                val (week, fromFd) = Football.fetch(league, key, today, zone, open, fd) { android.util.Log.w("Football", it) }
+                android.util.Log.i("Football", "league=${league.key} source=${if (fromFd) "football-data" else "openfootball"} matches=${week.size} timed=${week.count { it.timed }} with score=${week.count { it.score.isNotBlank() }}")
                 prefs.storeFootball(league.key, Football.toJson(week), stamp)
                 if (league.key == footballLeague().key) renderFootball(week, league, fromFd)
             } catch (e: Football.Failure) {
@@ -2271,17 +2271,23 @@ class MainActivity : Activity() {
         return when (day) {
             today -> getString(R.string.today)
             today.plusDays(1) -> getString(R.string.tomorrow)
+            today.minusDays(1) -> getString(R.string.yesterday)
             else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
         }
     }
 
     private fun matchTime(match: Football.Match): String = when {
         match.score.isNotBlank() -> match.score
+        Football.isOver(match, System.currentTimeMillis()) -> getString(R.string.football_played)
         !match.timed -> getString(R.string.football_tbc)
         else -> clockText(java.time.Instant.ofEpochMilli(match.kickoff).atZone(java.time.ZoneId.systemDefault()).toLocalTime())
     }
 
-    private fun renderFootball(week: List<Football.Match>, league: Football.League, fromFd: Boolean) {
+    private fun renderFootball(all: List<Football.Match>, league: Football.League, fromFd: Boolean) {
+        val zone = java.time.ZoneId.systemDefault()
+        // The week ahead (today included), then the last few days' results for their highlights.
+        val week = Football.thisWeek(all, LocalDate.now(), zone)
+        val results = Football.recent(all, LocalDate.now(), zone)
         footballWeek = week
         val inflater = LayoutInflater.from(this)
         val hadFocus = currentFocus?.let { footballRow.indexOfChild(it) } ?: -1
@@ -2300,15 +2306,18 @@ class MainActivity : Activity() {
             card.setOnClickListener { showFootballWeek() }
             footballRow.addView(card)
         }
-        for (match in week) {
+        val now = System.currentTimeMillis()
+        for (match in week + results) {
+            val over = Football.isOver(match, now)
             val card = inflater.inflate(R.layout.item_match, footballRow, false)
             card.findViewById<TextView>(R.id.matchDay).text = matchDay(match, today)
             card.findViewById<TextView>(R.id.matchTime).text = matchTime(match)
             card.findViewById<TextView>(R.id.matchHome).text = match.home
             card.findViewById<TextView>(R.id.matchAway).text = match.away
             card.findViewById<TextView>(R.id.matchWhere).apply {
-                text = where
-                visibility = if (where.isBlank()) View.GONE else View.VISIBLE
+                // Once a match is over, where it was shown gives way to where its highlights are.
+                text = if (over) getString(R.string.football_highlights_short) else where
+                visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE
             }
             card.setOnFocusChangeListener(glassCardFocus)
             card.setOnClickListener { showMatch(match) }
@@ -2316,6 +2325,7 @@ class MainActivity : Activity() {
         }
         findViewById<TextView>(R.id.footballSource).text = if (fromFd) Football.FD_CREDIT else Football.OPEN_CREDIT
         showFootballTitle(if (week.isEmpty()) getString(R.string.football_none) else "")
+        if (week.isEmpty() && results.isEmpty()) footballRow.removeAllViews()
         if (hadFocus in 0 until footballRow.childCount) footballRow.getChildAt(hadFocus).requestFocus()
     }
 
@@ -2336,15 +2346,26 @@ class MainActivity : Activity() {
         val serviceApp = outlets.firstNotNullOfOrNull { o -> o.app?.let { appNamed(it) } }
         val channel = outlets.firstOrNull { it.app == null }
         val liveTv = if (channel != null) appNamed(Football.LIVE_TV) else null
-        if (outlets.isNotEmpty()) {
+        val over = Football.isOver(match, System.currentTimeMillis())
+        if (outlets.isNotEmpty() && !over) {
             lines += getString(R.string.football_where, Football.usuallyOn(league))
             if (channel != null && liveTv != null) lines += getString(R.string.football_channel, channel.name, liveTv.label)
         }
+        if (over) lines += getString(R.string.football_highlights_text)
         dialog().setTitle(getString(R.string.football_versus, match.home, match.away))
             .setMessage(lines.joinToString("\n\n"))
             .apply {
-                if (serviceApp != null) setPositiveButton(getString(R.string.releases_open, serviceApp.label)) { _, _ -> openApp(serviceApp) }
-                if (liveTv != null) setNeutralButton(getString(R.string.releases_open, liveTv.label)) { _, _ -> openApp(liveTv) }
+                if (over) {
+                    // A played match: its highlights first, then the service's app, where a replay may be.
+                    setPositiveButton(R.string.football_highlights) { _, _ ->
+                        val query = "${match.home} ${match.away} ${league.name} highlights"
+                        openInYouTube("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20"))
+                    }
+                    if (serviceApp != null) setNeutralButton(getString(R.string.releases_open, serviceApp.label)) { _, _ -> openApp(serviceApp) }
+                } else {
+                    if (serviceApp != null) setPositiveButton(getString(R.string.releases_open, serviceApp.label)) { _, _ -> openApp(serviceApp) }
+                    if (liveTv != null) setNeutralButton(getString(R.string.releases_open, liveTv.label)) { _, _ -> openApp(liveTv) }
+                }
             }
             .setNegativeButton(R.string.phone_setup_close, null)
             .show()

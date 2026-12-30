@@ -196,6 +196,7 @@
     <string name="agenda_empty">Nothing in the next 7 days</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
+    <string name="yesterday">Yesterday</string>
     <string name="all_day">All day</string>
     <string name="sun_times">Sunrise %1$s · Sunset %2$s</string>
     <string name="setting_news">News (opens in YouTube): %1$s</string>
@@ -284,6 +285,10 @@
     <string name="football_channel">%1$s is a TV channel; a live-TV app such as %2$s carries it.</string>
     <string name="football_final">Full time: %1$s</string>
     <string name="football_week">Full week</string>
+    <string name="football_played">Played</string>
+    <string name="football_highlights">Highlights on YouTube</string>
+    <string name="football_highlights_short">Highlights on YouTube</string>
+    <string name="football_highlights_text">Highlights are usually on YouTube within a few hours of full time. The button searches YouTube for this match, so the first result is normally the official clip but may not be.</string>
     <plurals name="football_matches">
         <item quantity="one">%1$d match</item>
         <item quantity="other">%1$d matches</item>

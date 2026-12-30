@@ -19,7 +19,7 @@ class FootballTest {
         assertEquals("2027-28", Football.season(LocalDate.of(2027, 7, 1)))
         assertEquals("2099-00", Football.season(LocalDate.of(2099, 9, 1)))
         assertEquals("/2026-27/en.1.json", Football.openPath(pl, LocalDate.of(2026, 12, 29)))
-        assertEquals("/competitions/PL/matches?dateFrom=2026-12-28&dateTo=2027-01-06", Football.fdPath(pl, LocalDate.of(2026, 12, 29)))
+        assertEquals("/competitions/PL/matches?dateFrom=2026-12-25&dateTo=2027-01-06", Football.fdPath(pl, LocalDate.of(2026, 12, 29)))
     }
 
     @Test
@@ -66,6 +66,20 @@ class FootballTest {
             at("2027-01-05T07:30:00Z", "the eighth day"),
             at("2026-12-29T12:00:00Z", "today, earlier"))
         assertEquals(listOf("today, earlier", "today", "the seventh day, late evening"), Football.thisWeek(all, today, phoenix).map { it.home })
+        // The last three days' matches are kept for their highlights, the latest first.
+        val past = listOf(at("2026-12-29T03:00:00Z", "yesterday evening"), at("2026-12-26T20:00:00Z", "three days ago"),
+            at("2026-12-26T05:00:00Z", "four days ago, late evening"), at("2026-12-29T19:30:00Z", "today"))
+        assertEquals(listOf("yesterday evening", "three days ago"), Football.recent(past, today, phoenix).map { it.home })
+    }
+
+    @Test
+    fun aMatchIsOverOnceItHasAScoreOrEnoughTimeHasPassed() {
+        val kickoff = Instant.parse("2026-12-29T19:30:00Z").toEpochMilli()
+        val match = Football.Match("pl", kickoff, true, "A", "B")
+        assertFalse(Football.isOver(match, kickoff + 100 * 60_000L))
+        assertTrue(Football.isOver(match, kickoff + 151 * 60_000L))
+        assertTrue(Football.isOver(match.copy(score = "1\u20130"), kickoff))
+        assertFalse("a match with only a day cannot be timed out", Football.isOver(match.copy(timed = false), kickoff + 300 * 60_000L))
     }
 
     @Test
@@ -89,6 +103,14 @@ class FootballTest {
         assertTrue(Football.LIVE_TV.matches("YouTube TV"))
         assertFalse(Football.LIVE_TV.matches("YouTube"))
         assertEquals("an unknown key falls back to the first league", "pl", Football.league("nonsense").key)
+    }
+
+    @Test
+    fun aRefusalIsExplainedInTheServicesOwnWords() {
+        assertEquals("Specified period must not exceed 10 days.", Football.reason("""{"message":"Specified period must not exceed 10 days.","errorCode":400}"""))
+        assertEquals("no reason given", Football.reason("<html>Bad Request</html>"))
+        assertEquals("no reason given", Football.reason(""))
+        assertEquals(160, Football.reason("""{"message":"${"x".repeat(400)}"}""").length)
     }
 
     @Test

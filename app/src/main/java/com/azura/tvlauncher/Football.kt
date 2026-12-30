@@ -36,6 +36,10 @@ object Football {
     const val FD_CREDIT = "Football data provided by the Football-Data.org API"
     const val OPEN_CREDIT = "Fixtures: openfootball (public domain)"
     const val DAYS = 7
+    /** How many days of results are kept beside the week ahead, for their highlights. */
+    const val RECENT_DAYS = 3
+    /** A match is taken to be over this long after kick-off, whether or not the source has its score yet. */
+    private const val MATCH_MILLIS = 150 * 60_000L
 
     /**
      * @param zone where the league plays; openfootball writes kick-off as local time there.
@@ -105,7 +109,7 @@ object Football {
 
     /** A day's margin either side, since the service counts days in UTC and the TV in its own time. */
     fun fdPath(league: League, today: LocalDate) =
-        "/competitions/${league.fdCode}/matches?dateFrom=${today.minusDays(1)}&dateTo=${today.plusDays(DAYS.toLong() + 1)}"
+        "/competitions/${league.fdCode}/matches?dateFrom=${today.minusDays(RECENT_DAYS.toLong() + 1)}&dateTo=${today.plusDays(DAYS.toLong() + 1)}"
 
     /** Reads an openfootball season file: every match, its local kick-off turned into a moment in time. */
     fun parseOpen(json: String, league: League): List<Match> = runCatching {
@@ -146,6 +150,13 @@ object Football {
         matches.filter { val day = Instant.ofEpochMilli(it.kickoff).atZone(zone).toLocalDate(); !day.isBefore(today) && day.isBefore(today.plusDays(DAYS.toLong())) }
             .sortedWith(compareBy({ it.kickoff }, { it.home }))
 
+    /** The last few days' matches, the latest first: what there may be highlights of. */
+    fun recent(matches: List<Match>, today: LocalDate, zone: ZoneId): List<Match> =
+        matches.filter { val day = Instant.ofEpochMilli(it.kickoff).atZone(zone).toLocalDate(); day.isBefore(today) && !day.isBefore(today.minusDays(RECENT_DAYS.toLong())) }
+            .sortedWith(compareByDescending<Match> { it.kickoff }.thenBy { it.home })
+
+    fun isOver(match: Match, now: Long): Boolean = match.score.isNotBlank() || (match.timed && now > match.kickoff + MATCH_MILLIS)
+
     /** "Tottenham Hotspur FC" is "Tottenham Hotspur" on a card. */
     fun tidy(name: String): String = name.trim()
         .replace(Regex("^(AFC|FC|CF|SC|AC|AS|SSC|US|OGC|RC|CA|UD|RCD|SV|VfL|VfB|TSG|1\\.) (?=\\S+ ?\\S*$)"), "")
@@ -173,19 +184,31 @@ object Football {
     class Failure(message: String) : Exception(message)
 
     /**
-     * A league's matches for the week. With a key football-data.org is asked; without one, or for a
+     * A league's matches for the week ahead, followed by the last few days' results. With a key football-data.org is asked; without one, or for a
      * league it does not cover, openfootball's file is read. The second value says which credit applies.
      */
-    suspend fun fetch(league: League, key: String, today: LocalDate, zone: ZoneId, open: String = OPEN, fd: String = FD): Pair<List<Match>, Boolean> =
+    suspend fun fetch(
+        league: League, key: String, today: LocalDate, zone: ZoneId, open: String = OPEN, fd: String = FD,
+        /** Told what the service said when it refused; its own words, never the key or the address. */
+        note: (String) -> Unit = {},
+    ): Pair<List<Match>, Boolean> =
         withContext(Dispatchers.IO) {
             val useFd = key.isNotBlank() && league.fdCode != null
             if (!useFd && league.openFile == null) throw Failure("this league needs a football-data.org key")
-            val response = try {
+            fun ask(): Net.Response = try {
                 if (useFd) Net.request("GET", fd + fdPath(league, today), mapOf("X-Auth-Token" to key.trim()))
                 else Net.request("GET", open + openPath(league, today))
             } catch (e: Exception) {
                 throw Failure("the fixtures could not be reached (${e.javaClass.simpleName})")
             }
+            var response = ask()
+            // The service now and then refuses a request it accepts a moment later; one more try settles most of those.
+            if (response.code == 400 || response.code == 429 || response.code >= 500) {
+                note("${league.key}: answered ${response.code} (${reason(response.body)}); trying once more")
+                Thread.sleep(RETRY_MILLIS)
+                response = ask()
+            }
+            if (response.code !in 200..299) note("${league.key}: answered ${response.code} (${reason(response.body)})")
             when (response.code) {
                 in 200..299 -> Unit
                 400, 401, 403 -> throw Failure(if (useFd) "football-data.org refused this league for the key (${response.code})" else "the fixtures were refused (${response.code})")
@@ -193,8 +216,15 @@ object Football {
                 429 -> throw Failure("the fixtures service asked to slow down")
                 else -> throw Failure("the fixtures service answered ${response.code}")
             }
-            thisWeek(if (useFd) parseFd(response.body, league) else parseOpen(response.body, league), today, zone) to useFd
+            val all = if (useFd) parseFd(response.body, league) else parseOpen(response.body, league)
+            (thisWeek(all, today, zone) + recent(all, today, zone)) to useFd
         }
+
+    /** The service's own explanation of a refusal, cut short; "no reason given" when there is none to read. */
+    fun reason(body: String): String =
+        runCatching { text(JSONObject(body), "message") }.getOrDefault("").ifBlank { "no reason given" }.replace(Regex("\\s+"), " ").take(160)
+
+    private const val RETRY_MILLIS = 1500L
 
     private fun text(o: JSONObject, name: String): String = if (o.isNull(name)) "" else o.optString(name).trim()
 }
