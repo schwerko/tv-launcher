@@ -14,7 +14,7 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 
 **Full description** (4000 max):
 
-> TV Launcher replaces the busy Google TV home with one calm screen: every installed app in a grid, the time and date, the weather, the next things on your calendar, and optional cards for what's on tonight, the news, what's playing and your smart home. Two looks: colour photos, or a Dark theme with the same photos in black and white. No recommendations, no ads, no accounts, no tracking.
+> TV Launcher replaces the busy Google TV home with one calm screen: every installed app in a grid, the time and date, the weather, the next things on your calendar, and optional cards for what's on tonight, the news and what's playing. Two looks: colour photos, or a Dark theme with the same photos in black and white. No recommendations, no ads, no accounts, no tracking.
 >
 > WHAT YOU GET
 > • All apps in one grid, using each app's TV banner. Put them in your own order, group them in folders, hide the ones you never use.
@@ -32,7 +32,7 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 > • Sunrise and sunset for your weather city.
 > • News you watch, not read: headlines from sources you choose (BBC, NPR, ESPN and more, or any RSS address); press one and YouTube plays the coverage.
 > • What's on tonight: three daily picks written by the assistant around the interests you tick, opening straight into your streaming apps.
-> • Home Assistant: your lights, switches, scenes and sensors as chips on the home screen, from your own server.
+> • Home Assistant (the self-hosted software, not Apple Home or Google Home): lights, switches, scenes and sensors as chips.
 >
 > SET UP FROM YOUR PHONE OR PC
 > Nothing long is typed with the remote. Settings › "Set up from your phone" shows a QR code and an address. Open it on your phone or any browser on the same Wi-Fi, and paste calendar links, news sources and API keys straight to the TV. The page opens only with the 4-digit code shown on the TV, only while that screen is open, and only on your home network. Keys already stored are never shown.
@@ -47,7 +47,7 @@ Everything the Play Console asks for when the app is submitted, ready to paste. 
 
 **For the free launch of 2.0** (use only once the price is set to Free):
 
-- Short description (80 max): `Free, ad-free Google TV home: your apps, weather, calendar and smart home.`
+- Short description (80 max): `Free, ad-free Google TV home screen: your apps, clock, weather and calendar.`
 - Add as the second paragraph of the full description:
 
 > FREE, NO ADS, NOTHING TO UNLOCK

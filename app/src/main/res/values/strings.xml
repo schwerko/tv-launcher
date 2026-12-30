@@ -177,7 +177,7 @@
     <string name="guide_apps_keep">Keep the apps shown now</string>
     <string name="guide_apps_choose">Choose which apps to show…</string>
     <string name="guide_done">You\'re all set</string>
-    <string name="guide_done_body">Settings, at the top right, has the rest: calendar, news, smart home and more. Long links are easiest to paste from your phone.</string>
+    <string name="guide_done_body">Settings, at the top right, has the rest: calendar, news, Home Assistant and more. Long links are easiest to paste from your phone.</string>
     <string name="stock_home_hooked">This turns off the Home button option and opens %1$s. Home will open %1$s from then on. This launcher stays installed as an ordinary app, and you can turn the option on again in its Settings.</string>
     <string name="setting_stock_home">Return to %1$s</string>
     <string name="stock_home_on">%1$s is still on this TV. Open it now, or make it the default again with Settings › Choose default launcher. This launcher stays installed as an ordinary app.</string>
