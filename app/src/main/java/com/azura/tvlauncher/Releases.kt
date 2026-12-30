@@ -41,6 +41,7 @@ object Releases {
     private const val LEAD_ROUNDS = 2
     const val MAX_CARDS = 18
     private const val MAX_OVERVIEW = 500
+    private const val MAX_WAYS = 5
     private const val TOP_MIN_VOTES = 500
     private const val PER_SERVICE_RANKED = 6
 
@@ -262,6 +263,71 @@ object Releases {
     }
 
     fun watchPath(title: Title): String = "/${if (title.tv) "tv" else "movie"}/${title.id}/watch/providers"
+
+    // ---- One title looked at closely: where it can be watched, and its trailer ----------------
+
+    /** Where a title can be watched in a country, by the names of the services, the best known first. */
+    data class Ways(
+        val stream: List<String>, val free: List<String>, val rent: List<String>, val buy: List<String>,
+        /** TMDB's own page for this title and country, which carries JustWatch's links to each service; blank if none was given. */
+        val link: String = "",
+    ) {
+        val none: Boolean get() = stream.isEmpty() && free.isEmpty() && rent.isEmpty() && buy.isEmpty()
+    }
+
+    /** Reads a title's watch-providers answer for one country; a service is named once, under the cheapest way it offers. */
+    fun ways(watchJson: String, region: String): Ways = runCatching {
+        val here = JSONObject(watchJson).optJSONObject("results")?.optJSONObject(region.uppercase()) ?: return Ways(emptyList(), emptyList(), emptyList(), emptyList())
+        val taken = HashSet<String>()
+        fun names(vararg kinds: String): List<String> {
+            val found = ArrayList<Pair<Int, String>>()
+            for (kind in kinds) {
+                val list = here.optJSONArray(kind) ?: continue
+                for (i in 0 until list.length()) {
+                    val p = list.getJSONObject(i)
+                    val name = text(p, "provider_name")
+                    if (name.isNotBlank()) found += p.optInt("display_priority", 999) to name
+                }
+            }
+            return found.sortedBy { it.first }.map { it.second }.filter { taken.add(it) }.take(MAX_WAYS)
+        }
+        // Only TMDB's own address is passed on: it ends up in a QR code for the viewer's phone.
+        val link = text(here, "link").takeIf { Regex("https://www\\.themoviedb\\.org/[A-Za-z0-9/_?=&%.-]+").matches(it) }.orEmpty()
+        Ways(names("flatrate"), names("free", "ads"), names("rent"), names("buy"), link)
+    }.getOrDefault(Ways(emptyList(), emptyList(), emptyList(), emptyList()))
+
+    fun videosPath(title: Title, language: String): String =
+        "/${if (title.tv) "tv" else "movie"}/${title.id}/videos?language=${enc(language)}" +
+            "&include_video_language=${enc(language.substringBefore('-'))},en,null"
+
+    /** The YouTube id of the trailer to show: an official trailer first, then any trailer, then a teaser. Blank if there is none. */
+    fun trailer(videosJson: String): String = runCatching {
+        val results = JSONObject(videosJson).optJSONArray("results") ?: return ""
+        val onYouTube = (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { it.optString("site") == "YouTube" && Regex("[A-Za-z0-9_-]{6,20}").matches(it.optString("key")) }
+        fun pick(type: String, officialOnly: Boolean) =
+            onYouTube.firstOrNull { it.optString("type") == type && (!officialOnly || it.optBoolean("official")) }
+        (pick("Trailer", true) ?: pick("Trailer", false) ?: pick("Teaser", false))?.optString("key").orEmpty()
+    }.getOrDefault("")
+
+    /** The link to a title's own page in one service's app, asked of Wikidata; blank when it is not known. */
+    suspend fun ownPage(title: Title, service: Service, region: String, wikidata: String = WIKIDATA): String = withContext(Dispatchers.IO) {
+        if (service.exact == null) return@withContext ""
+        runCatching {
+            val q = wikidataQuery(title.tv, listOf(title.id), listOf(service))
+            val r = Net.request("GET", "$wikidata?format=json&query=${enc(q)}", mapOf("Accept" to "application/sparql-results+json"))
+            val ids = if (r.code in 200..299) wikidataIds(r.body) else emptyMap()
+            withLinks(listOf(title.copy(service = service.label)), ids, ids, region).first().link
+        }.getOrDefault("")
+    }
+
+    /** Looks one title up: where it can be watched (null if that could not be fetched) and its trailer's YouTube id (blank if none). */
+    suspend fun details(key: String, title: Title, region: String, language: String, api: String = API): Pair<Ways?, String> =
+        withContext(Dispatchers.IO) {
+            val where = runCatching { ways(get(api, watchPath(title), key), region) }.getOrNull()
+            val video = runCatching { trailer(get(api, videosPath(title, language), key)) }.getOrDefault("")
+            where to video
+        }
 
     /**
      * Which of the services (label to its provider ids) streams a title in a country, from the

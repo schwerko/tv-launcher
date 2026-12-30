@@ -205,6 +205,46 @@ class ReleasesTest {
     }
 
     @Test
+    fun waysToWatchAreNamedOnceBestKnownFirst() {
+        val watch = """{"results":{"US":{"link":"https://www.themoviedb.org/movie/7-harbour-lights/watch?locale=US",
+            "flatrate":[{"provider_id":15,"provider_name":"Hulu","display_priority":9},{"provider_id":386,"provider_name":"Peacock","display_priority":3}],
+            "ads":[{"provider_id":73,"provider_name":"Tubi TV","display_priority":20}],
+            "free":[{"provider_id":300,"provider_name":"Pluto TV","display_priority":12}],
+            "rent":[{"provider_id":2,"provider_name":"Apple TV Store","display_priority":4},{"provider_id":10,"provider_name":"Amazon Video","display_priority":5}],
+            "buy":[{"provider_id":10,"provider_name":"Amazon Video","display_priority":5},{"provider_id":3,"provider_name":"Google Play Movies","display_priority":8}]}}}"""
+        val ways = Releases.ways(watch, "us")
+        assertEquals(listOf("Peacock", "Hulu"), ways.stream)
+        assertEquals(listOf("Pluto TV", "Tubi TV"), ways.free)
+        assertEquals(listOf("Apple TV Store", "Amazon Video"), ways.rent)
+        assertEquals("a shop already named for renting is not named again", listOf("Google Play Movies"), ways.buy)
+        assertFalse(ways.none)
+        assertEquals("https://www.themoviedb.org/movie/7-harbour-lights/watch?locale=US", ways.link)
+        // Only TMDB's own address may end up in the code for the phone.
+        assertEquals("", Releases.ways("""{"results":{"US":{"link":"https://example.com/x","rent":[{"provider_name":"Shop"}]}}}""", "US").link)
+        assertEquals("", Releases.ways("""{"results":{"US":{"link":"javascript:alert(1)"}}}""", "US").link)
+        assertTrue(Releases.ways(watch, "FR").none)
+        assertTrue(Releases.ways("not json", "US").none)
+    }
+
+    @Test
+    fun theTrailerIsAnOfficialOneWhereThereIs() {
+        val videos = """{"results":[
+            {"site":"Vimeo","type":"Trailer","official":true,"key":"123456789"},
+            {"site":"YouTube","type":"Featurette","official":true,"key":"aaaaaaaaaaa"},
+            {"site":"YouTube","type":"Teaser","official":true,"key":"bbbbbbbbbbb"},
+            {"site":"YouTube","type":"Trailer","official":false,"key":"ccccccccccc"},
+            {"site":"YouTube","type":"Trailer","official":true,"key":"dQw4w9WgXcQ"}]}"""
+        assertEquals("dQw4w9WgXcQ", Releases.trailer(videos))
+        assertEquals("bbbbbbbbbbb", Releases.trailer("""{"results":[{"site":"YouTube","type":"Teaser","key":"bbbbbbbbbbb"}]}"""))
+        assertEquals("a key that is not a video id is not used", "", Releases.trailer("""{"results":[{"site":"YouTube","type":"Trailer","key":"x&list=evil"}]}"""))
+        assertEquals("", Releases.trailer("""{"results":[]}"""))
+        assertEquals("", Releases.trailer("nonsense"))
+        val film = Releases.Title(7, "Harbour Lights", "2026-11-02", "/a.jpg", false, "", false)
+        assertEquals("/movie/7/videos?language=en-US&include_video_language=en,en,null", Releases.videosPath(film, "en-US"))
+        assertEquals("/tv/7/videos?language=de-DE&include_video_language=de,en,null", Releases.videosPath(film.copy(tv = true), "de-DE"))
+    }
+
+    @Test
     fun rankedListsGiveEachServiceItsTurn() {
         val netflix = listOf(t(1, "Netflix", 50.0), t(2, "Netflix", 90.0), t(3, "Netflix", 70.0))
         val disney = listOf(t(2, "Disney+", 95.0), t(4, "Disney+", 10.0), t(5, "Disney+", 5.0))

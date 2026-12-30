@@ -379,13 +379,39 @@ class MainActivity : Activity() {
 
     /** Back puts down a tile that is being moved; otherwise it returns to the first tile. */
     private fun onBack() {
-        if (movingKey != null) endMove() else focusFirstTile()
+        if (movingKey != null) endMove() else toSectionStart()
+    }
+
+    /**
+     * Back to the beginning of the section the highlight is in: from a card in a row to that
+     * row's first card, from an app to the first app. From a row's first card, or from anywhere
+     * else, it goes to the first app, which is where the screen starts.
+     */
+    private fun toSectionStart() {
+        val focused = currentFocus
+        var p = focused?.parent
+        while (p != null && p !is android.widget.HorizontalScrollView) p = p.parent
+        val row = p as? android.widget.HorizontalScrollView
+        val strip = row?.getChildAt(0) as? android.view.ViewGroup
+        val first = strip?.let { s -> (0 until s.childCount).map { s.getChildAt(it) }.firstOrNull { it.isFocusable && it.visibility == View.VISIBLE } }
+        if (row != null && first != null && first !== focused) {
+            row.smoothScrollTo(0, 0)
+            first.requestFocus()
+            return
+        }
+        // Leaving the rows for the apps: every row goes back to its beginning too.
+        fun rewind(view: View, depth: Int) {
+            if (view is android.widget.HorizontalScrollView) view.smoothScrollTo(0, 0)
+            else if (view is android.view.ViewGroup && view !== grid && depth < 3) for (i in 0 until view.childCount) rewind(view.getChildAt(i), depth + 1)
+        }
+        rewind(findViewById(R.id.page), 0)
+        focusFirstTile()
     }
 
     /**
      * Home pressed while the home screen is already showing (the Home button service, or Android
-     * itself when this is the default home, starts the activity again): go back to where the
-     * screen starts, as Back does, and put the rows back at their beginning. Coming home from
+     * itself when this is the default home, starts the activity again): go back to the beginning
+     * of the section the highlight is in, as Back does (see [toSectionStart]). Coming home from
      * another app is not this: then everything stays where it was left.
      */
     override fun onStart() {
@@ -405,12 +431,7 @@ class MainActivity : Activity() {
         inSettings = false
         shownDialogs.toList().forEach { runCatching { it.dismiss() } }
         if (movingKey != null) endMove()
-        fun rewind(view: View, depth: Int) {
-            if (view is android.widget.HorizontalScrollView) view.smoothScrollTo(0, 0)
-            else if (view is android.view.ViewGroup && view !== grid && depth < 3) for (i in 0 until view.childCount) rewind(view.getChildAt(i), depth + 1)
-        }
-        rewind(findViewById(R.id.page), 0)
-        focusFirstTile()
+        toSectionStart()
     }
 
     private fun focusFirstTile() {
@@ -2129,6 +2150,11 @@ class MainActivity : Activity() {
             else -> "https://www.youtube.com/results?search_query=" +
                 java.net.URLEncoder.encode(item.title, "UTF-8").replace("+", "%20")
         }
+        openInYouTube(url)
+    }
+
+    /** Opens a YouTube address in the YouTube app (the TV edition first), else in whatever takes it. */
+    private fun openInYouTube(url: String) {
         val youtube = listOf("com.google.android.youtube.tv", "com.google.android.youtube")
             .firstOrNull { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { if (youtube != null) setPackage(youtube) }
@@ -2313,6 +2339,8 @@ class MainActivity : Activity() {
             }
             card.setOnFocusChangeListener(glassCardFocus)
             card.setOnClickListener { openRelease(title) }
+            // Holding OK shows what the title is, with its trailer, also for a card that would open straight away.
+            card.setOnLongClickListener { showRelease(title); true }
             releasesRow.addView(card)
         }
         showReleasesTitle(if (titles.isEmpty()) getString(R.string.releases_nothing) else "")
@@ -2330,21 +2358,148 @@ class MainActivity : Activity() {
      */
     private fun openRelease(title: Releases.Title) {
         val svc = Releases.SERVICES.firstOrNull { it.label == title.service }
-        if (svc != null && opensDirectly(title)) { launchRelease(title, svc); return }
+        if (svc != null && opensDirectly(title)) launchRelease(title, svc) else showRelease(title)
+    }
+
+    /**
+     * What a title is: reached by pressing a card that cannot open directly, or by holding OK on
+     * any card. While it is open the title is looked up once more for its trailer and, when none of
+     * the installed apps has it, for where it can be watched instead.
+     */
+    private fun showRelease(title: Releases.Title) {
+        val svc = Releases.SERVICES.firstOrNull { it.label == title.service }
         val day = runCatching { LocalDate.parse(title.date).format(DateTimeFormatter.ofPattern("d MMMM yyyy")) }.getOrDefault(title.date)
         val kind = getString(if (title.tv) R.string.releases_series else R.string.releases_film)
         val line = getString(R.string.releases_service_and_kind, svc?.label ?: getString(R.string.releases_elsewhere), kind) + " · " +
             (if (title.upcoming) getString(R.string.releases_from, day) else day)
-        dialog().setTitle(title.name)
-            .setMessage(listOf(line, title.overview.ifBlank { getString(R.string.releases_no_overview) },
-                when {
-                    svc == null -> getString(R.string.releases_not_on_apps)
-                    title.upcoming -> getString(R.string.releases_not_out)
-                    else -> getString(R.string.releases_front_page, svc.label)
-                }).joinToString("\n\n"))
-            .apply { if (svc != null) setPositiveButton(getString(R.string.releases_open, svc.label)) { _, _ -> launchRelease(title, svc) } }
+        val about = listOf(line, title.overview.ifBlank { getString(R.string.releases_no_overview) })
+        fun text(last: String) = (about + last).joinToString("\n\n")
+        val closing = when {
+            svc == null -> getString(R.string.releases_looking)
+            title.upcoming -> getString(R.string.releases_not_out)
+            opensDirectly(title) -> ""
+            else -> getString(R.string.releases_front_page, svc.label)
+        }
+        var trailer = ""
+        var actions: List<Pair<String, () -> Unit>> = emptyList()
+        val shown = dialog().setTitle(title.name)
+            .setMessage(if (closing.isBlank()) about.joinToString("\n\n") else text(closing))
+            .apply {
+                if (svc != null) setPositiveButton(getString(R.string.releases_open, svc.label)) { _, _ -> launchRelease(title, svc) }
+                // With no app of the viewer's to open, the main button leads to what can be done instead.
+                else setPositiveButton(R.string.releases_ways_button) { _, _ -> chooseWay(title, actions) }
+            }
+            .setNeutralButton(R.string.releases_trailer) { _, _ -> if (trailer.isNotBlank()) openInYouTube("https://www.youtube.com/watch?v=$trailer") }
             .setNegativeButton(R.string.phone_setup_close, null)
             .show()
+        // The Trailer button appears only once a trailer is known to exist.
+        val trailerButton = shown.getButton(AlertDialog.BUTTON_NEUTRAL)
+        trailerButton?.visibility = View.GONE
+        val waysButton = if (svc == null) shown.getButton(AlertDialog.BUTTON_POSITIVE) else null
+        waysButton?.visibility = View.GONE
+        val locale = java.util.Locale.getDefault()
+        val region = locale.country.ifBlank { "US" }
+        val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.API
+        scope.launch {
+            val (ways, video) = Releases.details(prefs.tmdbKey, title, region, locale.toLanguageTag(), api)
+            // Counts only, as everywhere in this row's log.
+            android.util.Log.i("Releases", "details: ways=${ways?.let { "stream ${it.stream.size} free ${it.free.size} rent ${it.rent.size} buy ${it.buy.size}" } ?: "unknown"} trailer=${if (video.isBlank()) "no" else "yes"}")
+            if (!shown.isShowing) return@launch
+            if (video.isNotBlank()) { trailer = video; trailerButton?.visibility = View.VISIBLE }
+            if (svc == null) {
+                shown.findViewById<TextView>(android.R.id.message)?.text = text(waysText(ways))
+                actions = if (ways == null) emptyList() else wayActions(title, ways)
+                if (actions.isNotEmpty()) waysButton?.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun installedPackage(packages: List<String>): String? =
+        packages.firstOrNull { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess }
+
+    /**
+     * What can actually be done from a TV about a title none of the installed streaming apps has:
+     * open it where an installed app rents or sells it, fetch the app of a service that streams
+     * it, or take the links to a phone. A TV has no browser, so a plain web link would lead nowhere.
+     */
+    private fun wayActions(title: Releases.Title, ways: Releases.Ways): List<Pair<String, () -> Unit>> {
+        val out = ArrayList<Pair<String, () -> Unit>>()
+        val shops = ways.rent + ways.buy
+        val region = java.util.Locale.getDefault().country.ifBlank { "US" }
+        fun service(label: String) = Releases.SERVICES.first { it.label == label }
+        // Apple's and Amazon's shops are inside their streaming apps; Google's films are sold on YouTube.
+        if (shops.any { it.startsWith("Apple TV") }) service("Apple TV").let { apple ->
+            if (installedPackage(apple.packages) != null) out += getString(R.string.releases_way_shop, apple.label) to {
+                scope.launch {
+                    val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() }
+                    val page = Releases.ownPage(title, apple, region, if (api != null) "$api/sparql" else Releases.WIKIDATA)
+                    launchRelease(title.copy(service = apple.label, link = page), apple)
+                }
+                Unit
+            }
+        }
+        if (shops.any { it.startsWith("Amazon") }) service("Prime Video").let { prime ->
+            if (installedPackage(prime.packages) != null) out += getString(R.string.releases_way_shop, prime.label) to {
+                launchRelease(title.copy(service = prime.label, link = ""), prime)
+            }
+        }
+        if (shops.any { it.contains("Google Play") || it.contains("YouTube") } &&
+            installedPackage(listOf("com.google.android.youtube.tv", "com.google.android.youtube")) != null) {
+            out += getString(R.string.releases_way_shop, "YouTube") to {
+                openInYouTube("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(title.name, "UTF-8").replace("+", "%20"))
+            }
+        }
+        // A service that streams it and whose app is known, but is not on this TV.
+        val offered = HashSet<String>()
+        for (name in ways.stream + ways.free) {
+            val svc = Releases.SERVICES.firstOrNull { it.names.matches(name) } ?: continue
+            if (installedPackage(svc.packages) != null || !offered.add(svc.label)) continue
+            out += getString(R.string.releases_way_get, svc.label) to {
+                val pkg = svc.packages.first()
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))) }.onFailure {
+                    Toast.makeText(this, getString(R.string.releases_no_app, "Google Play"), Toast.LENGTH_SHORT).show()
+                }
+                Unit
+            }
+        }
+        if (ways.link.isNotBlank()) out += getString(R.string.releases_way_phone) to { showWatchCode(title, ways.link) }
+        return out
+    }
+
+    private fun chooseWay(title: Releases.Title, actions: List<Pair<String, () -> Unit>>) {
+        if (actions.isEmpty()) return
+        dialog().setTitle(getString(R.string.releases_ways_title, title.name))
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
+            .setOnCancelListener { showRelease(title) }
+            .show()
+    }
+
+    /** The page with links to every place a title can be watched, as a QR code for a phone. */
+    private fun showWatchCode(title: Releases.Title, link: String) {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_phone_setup, null)
+        view.findViewById<ImageView>(R.id.setupQr).setImageBitmap(qrBitmap(link, 512))
+        view.findViewById<TextView>(R.id.setupText).setText(R.string.releases_phone_text)
+        view.findViewById<TextView>(R.id.setupAddress).text = link.removePrefix("https://www.").substringBefore('?')
+        view.findViewById<TextView>(R.id.setupCode).visibility = View.GONE
+        view.findViewById<TextView>(R.id.setupStatus).visibility = View.GONE
+        dialog().setTitle(title.name).setView(view)
+            .setPositiveButton(R.string.phone_setup_close, null)
+            .setOnCancelListener { showRelease(title) }
+            .show()
+    }
+
+    /** Where else a title can be watched, one line per way; the names come from JustWatch by way of TMDB, and say so. */
+    private fun waysText(ways: Releases.Ways?): String {
+        if (ways == null) return getString(R.string.releases_not_on_apps)
+        if (ways.none) return getString(R.string.releases_no_ways)
+        return listOfNotNull(
+            getString(R.string.releases_not_on_yours),
+            ways.stream.takeIf { it.isNotEmpty() }?.let { getString(R.string.releases_stream, it.joinToString(", ")) },
+            ways.free.takeIf { it.isNotEmpty() }?.let { getString(R.string.releases_free, it.joinToString(", ")) },
+            ways.rent.takeIf { it.isNotEmpty() }?.let { getString(R.string.releases_rent, it.joinToString(", ")) },
+            ways.buy.takeIf { it.isNotEmpty() }?.let { getString(R.string.releases_buy, it.joinToString(", ")) },
+            getString(R.string.releases_ways_source),
+        ).joinToString("\n")
     }
 
     /** True when pressing the card lands on the title: it is out, and its own page or a search for it can be opened. */
