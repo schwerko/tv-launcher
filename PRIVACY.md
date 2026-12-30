@@ -75,7 +75,7 @@ The setup page above can hand your phone a backup file of how the launcher is ar
 
 ## Tips
 
-The app is free. Settings may show a "Support this app" screen with a QR code to a tip page on another website. Opening it is your choice and happens on your phone; the app sends that website nothing, and it does not know or record whether you tipped. A tip unlocks nothing.
+Settings, and a small button on the home screen that can be put away, lead to a "Support this app" screen with a QR code to a tip page on another website (Ko-fi). Opening it is your choice and happens on your phone; the app sends that website nothing, and it does not know or record whether you tipped. A tip unlocks nothing.
 
 ## Installed apps
 
