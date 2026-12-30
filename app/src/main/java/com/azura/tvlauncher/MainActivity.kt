@@ -2251,7 +2251,7 @@ class MainActivity : Activity() {
                 prefs.storeFootball(league.key, Football.toJson(week), stamp)
                 if (league.key == footballLeague().key) renderFootball(week, league, fromFd)
             } catch (e: Football.Failure) {
-                android.util.Log.w("Football", e.message ?: "failed")
+                android.util.Log.w("Football", "league=${league.key}: ${e.message}")
                 status = e.message ?: getString(R.string.releases_failed)
                 if (force) Toast.makeText(this@MainActivity, "${league.name}: ${e.message}", Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
@@ -2288,6 +2288,18 @@ class MainActivity : Activity() {
         footballRow.removeAllViews()
         val today = LocalDate.now()
         val where = footballWhere(league)
+        if (week.isNotEmpty()) {
+            // The whole week on one screen comes first: it is the quickest way to see what is on.
+            val card = inflater.inflate(R.layout.item_match, footballRow, false)
+            card.findViewById<TextView>(R.id.matchDay).text = league.name
+            card.findViewById<TextView>(R.id.matchTime).setText(R.string.football_week)
+            card.findViewById<TextView>(R.id.matchHome).text = resources.getQuantityString(R.plurals.football_matches, week.size, week.size)
+            card.findViewById<View>(R.id.matchAway).visibility = View.GONE
+            card.findViewById<View>(R.id.matchWhere).visibility = View.GONE
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { showFootballWeek() }
+            footballRow.addView(card)
+        }
         for (match in week) {
             val card = inflater.inflate(R.layout.item_match, footballRow, false)
             card.findViewById<TextView>(R.id.matchDay).text = matchDay(match, today)
@@ -2300,18 +2312,6 @@ class MainActivity : Activity() {
             }
             card.setOnFocusChangeListener(glassCardFocus)
             card.setOnClickListener { showMatch(match) }
-            footballRow.addView(card)
-        }
-        if (week.isNotEmpty()) {
-            // The whole week on one screen, as the calendar row offers.
-            val card = inflater.inflate(R.layout.item_match, footballRow, false)
-            card.findViewById<TextView>(R.id.matchDay).text = league.name
-            card.findViewById<TextView>(R.id.matchTime).setText(R.string.football_week)
-            card.findViewById<TextView>(R.id.matchHome).text = resources.getQuantityString(R.plurals.football_matches, week.size, week.size)
-            card.findViewById<View>(R.id.matchAway).visibility = View.GONE
-            card.findViewById<View>(R.id.matchWhere).visibility = View.GONE
-            card.setOnFocusChangeListener(glassCardFocus)
-            card.setOnClickListener { showFootballWeek() }
             footballRow.addView(card)
         }
         findViewById<TextView>(R.id.footballSource).text = if (fromFd) Football.FD_CREDIT else Football.OPEN_CREDIT

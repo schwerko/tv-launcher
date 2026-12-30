@@ -188,7 +188,7 @@ object Football {
             }
             when (response.code) {
                 in 200..299 -> Unit
-                400, 401, 403 -> throw Failure(if (useFd) "football-data.org did not accept the key for this league" else "the fixtures were refused (${response.code})")
+                400, 401, 403 -> throw Failure(if (useFd) "football-data.org refused this league for the key (${response.code})" else "the fixtures were refused (${response.code})")
                 404 -> throw Failure("no fixtures were found for this season")
                 429 -> throw Failure("the fixtures service asked to slow down")
                 else -> throw Failure("the fixtures service answered ${response.code}")
