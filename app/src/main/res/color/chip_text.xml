@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The main line of a chip: readable on the focus fill as well as at rest. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="?attr/tlOnButtonFocused" />
+    <item android:color="?attr/tlTextPrimary" />
+</selector>

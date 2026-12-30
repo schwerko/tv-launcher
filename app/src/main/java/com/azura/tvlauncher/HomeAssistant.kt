@@ -29,7 +29,7 @@ class HomeAssistant(baseUrl: String, private val token: String) {
             state == "off" -> "Off"
             state == "unavailable" -> "Unavailable"
             state == "unknown" -> "—"
-            unit.isNotBlank() -> "$state $unit"
+            unit.isNotBlank() -> "${tidyNumber(state)} $unit"
             else -> state.replace('_', ' ').replaceFirstChar { it.uppercase() }
         }
     }
@@ -71,6 +71,14 @@ class HomeAssistant(baseUrl: String, private val token: String) {
     }
 
     companion object {
+        /** A reading as a person would say it: "60.08" is "60.1", "54.0" is "54". Anything that is not a number is left alone. */
+        fun tidyNumber(state: String): String {
+            val n = state.toDoubleOrNull() ?: return state
+            if (n.isNaN() || n.isInfinite()) return state
+            return if (n == Math.rint(n) && Math.abs(n) < 1e15) n.toLong().toString()
+            else String.format(java.util.Locale.US, "%.1f", n)
+        }
+
         val TOGGLE = setOf("light", "switch", "fan", "input_boolean", "cover", "media_player", "humidifier")
         val RUN = setOf("scene", "script")
         val SUPPORTED = TOGGLE + RUN + setOf("sensor", "binary_sensor", "climate", "weather", "person", "lock", "vacuum")

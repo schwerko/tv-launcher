@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The small line of a chip. At rest it is the quiet grey; on the focus fill, grey would vanish, so it takes the fill's own text colour. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="?attr/tlOnButtonFocused" />
+    <item android:color="?attr/tlTextSecondary" />
+</selector>

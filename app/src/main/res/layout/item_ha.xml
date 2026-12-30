@@ -23,7 +23,8 @@
         android:singleLine="true"
         android:ellipsize="end"
         android:textSize="11sp"
-        android:textColor="?attr/tlTextSecondary" />
+        android:duplicateParentState="true"
+        android:textColor="@color/chip_text_secondary" />
 
     <TextView
         android:id="@+id/haState"
@@ -33,5 +34,6 @@
         android:singleLine="true"
         android:ellipsize="end"
         android:textSize="@dimen/ac_button_text"
-        android:textColor="?attr/tlTextPrimary" />
+        android:duplicateParentState="true"
+        android:textColor="@color/chip_text" />
 </LinearLayout>

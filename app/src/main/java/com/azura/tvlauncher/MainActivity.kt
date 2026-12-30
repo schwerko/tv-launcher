@@ -2984,6 +2984,10 @@ class MainActivity : Activity() {
                 handler.postDelayed(haResync, HA_RESYNC_MS)
             } catch (ex: HomeAssistant.AuthException) {
                 Toast.makeText(this@MainActivity, R.string.ha_auth_failed, Toast.LENGTH_LONG).show()
+            } catch (ex: java.io.IOException) {
+                // The server did not answer at all: say that, not that it turned the request down.
+                android.util.Log.w("HA", "action could not reach the server: ${ex.javaClass.simpleName}")
+                Toast.makeText(this@MainActivity, getString(R.string.ha_error, prefs.haUrl), Toast.LENGTH_LONG).show()
             } catch (ex: Exception) {
                 android.util.Log.w("HA", "action failed", ex)
                 Toast.makeText(this@MainActivity, getString(R.string.ha_action_failed, ex.message ?: ""), Toast.LENGTH_SHORT).show()

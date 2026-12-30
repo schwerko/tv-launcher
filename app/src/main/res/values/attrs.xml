@@ -13,4 +13,6 @@
     <attr name="tlIconBg" format="color" />
     <attr name="tlTextPrimary" format="color" />
     <attr name="tlTextSecondary" format="color" />
+    <!-- Text on a control filled with tlButtonFocused. -->
+    <attr name="tlOnButtonFocused" format="color" />
 </resources>

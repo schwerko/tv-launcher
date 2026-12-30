@@ -11,6 +11,7 @@
         <item name="tlAccent">@color/accent</item>
         <item name="tlFocusFill">#1A85B7EB</item>
         <item name="tlButtonFocused">@color/accent</item>
+        <item name="tlOnButtonFocused">#FF0B0C10</item>
         <item name="tlButtonRest">#26FFFFFF</item>
         <item name="tlChipRest">#80262930</item>
         <item name="tlCard">#D9262930</item>
@@ -33,6 +34,7 @@
         <item name="tlAccent">#FFFFFFFF</item>
         <item name="tlFocusFill">#1FFFFFFF</item>
         <item name="tlButtonFocused">#FF5E5E5E</item>
+        <item name="tlOnButtonFocused">#FFFFFFFF</item>
         <item name="tlButtonRest">#FF242424</item>
         <item name="tlChipRest">#99181818</item>
         <item name="tlCard">#D9141414</item>
