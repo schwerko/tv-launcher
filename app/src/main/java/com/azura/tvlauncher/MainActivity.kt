@@ -2482,8 +2482,34 @@ class MainActivity : Activity() {
     /** After another list was chosen: its cards replace the old ones, at once if it was fetched today. */
     private fun showOtherList() {
         releasesRow.removeAllViews()
+        releasesPool = emptyList()
+        releasesPage = 0
+        releasesVisible = Releases.MAX_CARDS
+        releasesMore = true
         lastReleasesAt = 0L
         refreshReleases(force = false)
+    }
+
+    /** Everything fetched so far for the list now showing, in row order; the row shows the first [releasesVisible] of it. */
+    private var releasesPool: List<Releases.Title> = emptyList()
+    /** The last page of the list fetched into the pool; 0 while only the stored first cards are known. */
+    private var releasesPage = 0
+    private var releasesVisible = Releases.MAX_CARDS
+    /** False once a further page brought nothing new, so "Load more" has nothing to offer. */
+    private var releasesMore = true
+    private var releasesLoadingMore = false
+
+    private suspend fun fetchReleases(mode: Releases.Mode, genre: Releases.Genre, decade: Int, page: Int): List<Releases.Title> {
+        val installed = Releases.SERVICES.filter { svc -> svc.packages.any { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess } }
+        val locale = java.util.Locale.getDefault()
+        val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.API
+        val wikidata = if (BuildConfig.DEBUG && prefs.tmdbApiOverride.isNotBlank()) "$api/sparql" else Releases.WIKIDATA
+        // Counts only: nothing logged here may name a title, an address or the key.
+        val titles = Releases.fetch(prefs.tmdbKey, installed, locale.country.ifBlank { "US" }, locale.toLanguageTag(), LocalDate.now(), api, wikidata, mode, genre, decade, page) {
+            android.util.Log.i("Releases", it)
+        }
+        android.util.Log.i("Releases", "list=${mode.key} page=$page services=${installed.size} titles=${titles.size} upcoming=${titles.count { it.upcoming }}")
+        return titles
     }
 
     private fun refreshReleases(force: Boolean) {
@@ -2502,10 +2528,17 @@ class MainActivity : Activity() {
         val genre = releasesGenre()
         val decade = prefs.releasesDecade
         // One stored row per list; for the genre list it belongs to one genre and decade, which the stamp names.
-        val stamp = "$today v${Releases.VERSION}" + if (mode == Releases.Mode.GENRE) " ${genre.key}/$decade" else ""
+        val stamp = currentStamp()
         val fresh = prefs.releasesStamp(mode.key) == stamp && prefs.releasesCache(mode.key).isNotBlank()
         val cached = prefs.releasesCache(mode.key).takeIf { mode != Releases.Mode.GENRE || fresh }.orEmpty()
-        if (releasesRow.childCount == 0 && cached.isNotBlank()) renderReleases(Releases.fromJson(cached, today), mode)
+        if (releasesRow.childCount == 0 && cached.isNotBlank()) {
+            // Only the first cards are stored; "Load more" fetches the rest when it is asked for.
+            releasesPool = Releases.fromJson(cached, today)
+            releasesPage = 0
+            releasesVisible = Releases.MAX_CARDS
+            releasesMore = true
+            renderReleases(releasesPool.take(releasesVisible), mode)
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         if (fresh && !force) {
             showReleasesTitle(if (releasesRow.childCount == 0) getString(R.string.releases_nothing) else "")
@@ -2515,21 +2548,19 @@ class MainActivity : Activity() {
         lastReleasesAt = now
         releasesBusy = true
         if (releasesRow.childCount == 0) showReleasesTitle(getString(R.string.releases_loading))
-        val installed = Releases.SERVICES.filter { svc -> svc.packages.any { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess } }
-        val locale = java.util.Locale.getDefault()
-        val api = prefs.tmdbApiOverride.takeIf { BuildConfig.DEBUG && it.isNotBlank() } ?: Releases.API
         scope.launch {
             var status = ""
             try {
-                // Counts only: nothing logged here may name a title, an address or the key.
-                val wikidata = if (BuildConfig.DEBUG && prefs.tmdbApiOverride.isNotBlank()) "$api/sparql" else Releases.WIKIDATA
-                val titles = Releases.fetch(prefs.tmdbKey, installed, locale.country.ifBlank { "US" }, locale.toLanguageTag(), today, api, wikidata, mode, genre, decade) {
-                    android.util.Log.i("Releases", it)
-                }
-                android.util.Log.i("Releases", "list=${mode.key} services=${installed.size} titles=${titles.size} upcoming=${titles.count { it.upcoming }}")
-                prefs.storeReleases(mode.key, Releases.toJson(titles), stamp)
+                val titles = fetchReleases(mode, genre, decade, 1)
+                prefs.storeReleases(mode.key, Releases.toJson(titles.take(Releases.MAX_CARDS)), stamp)
                 if (titles.isEmpty()) status = getString(R.string.releases_nothing)
-                if (stamp == currentStamp()) renderReleases(titles, mode)
+                if (stamp == currentStamp()) {
+                    releasesPool = titles
+                    releasesPage = 1
+                    releasesVisible = Releases.MAX_CARDS
+                    releasesMore = true
+                    renderReleases(titles.take(releasesVisible), mode)
+                }
             } catch (e: Releases.Failure) {
                 android.util.Log.w("Releases", e.message ?: "failed")
                 status = e.message ?: getString(R.string.releases_failed)
@@ -2543,6 +2574,63 @@ class MainActivity : Activity() {
                 // Another list was chosen while this one was on its way: fetch that one now.
                 if (stamp != currentStamp()) { lastReleasesAt = 0L; refreshReleases(force = false) }
                 else showReleasesTitle(status)
+            }
+        }
+    }
+
+    /**
+     * "Load more": the next cards of the list. What has been fetched and not yet shown comes
+     * first; when that runs out the list's next page is asked for, and titles already in the row
+     * are left out of it. A page that brings nothing new ends it.
+     */
+    private fun loadMoreReleases() {
+        if (releasesLoadingMore) return
+        val mode = releasesMode()
+        if (releasesVisible < releasesPool.size) {
+            releasesVisible += Releases.MAX_CARDS
+            renderReleases(releasesPool.take(releasesVisible), mode)
+            return
+        }
+        val genre = releasesGenre()
+        val decade = prefs.releasesDecade
+        val stamp = currentStamp()
+        releasesLoadingMore = true
+        (releasesRow.getChildAt(releasesRow.childCount - 1)?.findViewById<TextView>(R.id.releaseTitle))?.setText(R.string.releases_loading_more)
+        scope.launch {
+            try {
+                var added = 0
+                var tries = 0
+                // A page can hold only titles the row already has; then the one after it is tried, once.
+                while (added == 0 && tries < 2) {
+                    val page = releasesPage + 1
+                    val more = fetchReleases(mode, genre, decade, page)
+                    tries++
+                    if (stamp != currentStamp()) return@launch
+                    releasesPage = page
+                    if (more.isEmpty()) break
+                    val have = releasesPool.map { it.tv to it.id }.toHashSet()
+                    val unseen = more.filter { have.add(it.tv to it.id) }
+                    releasesPool = releasesPool + unseen
+                    added = unseen.size
+                }
+                android.util.Log.i("Releases", "load more: list=${mode.key} page=$releasesPage added=$added pool=${releasesPool.size}")
+                if (added == 0) {
+                    releasesMore = false
+                    Toast.makeText(this@MainActivity, R.string.releases_no_more, Toast.LENGTH_SHORT).show()
+                } else {
+                    releasesVisible = (releasesVisible + Releases.MAX_CARDS).coerceAtMost(releasesPool.size)
+                }
+                renderReleases(releasesPool.take(releasesVisible), mode)
+            } catch (e: Releases.Failure) {
+                android.util.Log.w("Releases", "load more: ${e.message}")
+                Toast.makeText(this@MainActivity, getString(R.string.releases_error, e.message), Toast.LENGTH_LONG).show()
+                renderReleases(releasesPool.take(releasesVisible), mode)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("Releases", "load more failed: ${e.javaClass.simpleName}")
+                renderReleases(releasesPool.take(releasesVisible), mode)
+            } finally {
+                releasesLoadingMore = false
             }
         }
     }
@@ -2588,11 +2676,22 @@ class MainActivity : Activity() {
             card.setOnLongClickListener { showRelease(title); true }
             releasesRow.addView(card)
         }
+        if (titles.isNotEmpty() && (releasesMore || releasesVisible < releasesPool.size)) {
+            // The last card asks for more of the same list. It takes the place the next title will have, so the highlight stays put.
+            val card = inflater.inflate(R.layout.item_release, releasesRow, false)
+            card.findViewById<TextView>(R.id.releaseService).text = modeLabel(mode)
+            card.findViewById<TextView>(R.id.releaseTitle).setText(R.string.releases_load_more)
+            card.findViewById<TextView>(R.id.releaseWhen).text = getString(R.string.releases_shown, titles.size)
+            card.setOnFocusChangeListener(glassCardFocus)
+            card.setOnClickListener { loadMoreReleases() }
+            releasesRow.addView(card)
+        }
         showReleasesTitle(if (titles.isEmpty()) getString(R.string.releases_nothing) else "")
-        if (hadFocus in 0 until releasesRow.childCount) releasesRow.getChildAt(hadFocus).requestFocus()
+        // The highlight stays where it was; if that card is gone (the last "Load more"), it goes to the last title.
+        if (hadFocus >= 0 && releasesRow.childCount > 0) releasesRow.getChildAt(hadFocus.coerceAtMost(releasesRow.childCount - 1)).requestFocus()
         // Pictures of every list fetched today are kept, so going back to a list does not fetch them again.
         val today = LocalDate.now()
-        val keep = Releases.Mode.values().flatMap { Releases.fromJson(prefs.releasesCache(it.key), today) }.map { images + it.image } + titles.map { images + it.image }
+        val keep = Releases.Mode.values().flatMap { Releases.fromJson(prefs.releasesCache(it.key), today) }.map { images + it.image } + releasesPool.map { images + it.image }
         scope.launch(Dispatchers.IO) { WallpaperService.prune(this@MainActivity, keep, "releases") }
     }
 

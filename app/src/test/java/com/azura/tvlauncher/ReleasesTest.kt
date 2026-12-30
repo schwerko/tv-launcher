@@ -95,6 +95,11 @@ class ReleasesTest {
         // Of many announced series a service's most looked-for three are kept, then shown by date.
         val many = (1..5).map { t(40 + it, "Netflix", it.toDouble(), "2027-01-%02d".format(20 - it), tv = true) }
         assertEquals(listOf(45, 44, 43), Releases.arrange(listOf(many)).map { it.id })
+        // For "Load more" nothing is held back: the same first cards, then everything else, the rest of the upcoming last.
+        val busy = (1..6).map { t(60 + it, "Netflix", it.toDouble()) } + many
+        val everything = Releases.arrange(listOf(busy), limit = Int.MAX_VALUE, all = true).map { it.id }
+        assertEquals(listOf(66, 65, 45, 44, 43, 64, 63, 62, 61, 42, 41), everything)
+        assertEquals(Releases.arrange(listOf(busy)).take(5).map { it.id }, everything.take(5))
         // A film and a series may share an id; both stay.
         assertEquals(2, Releases.arrange(listOf(listOf(t(7, "Netflix", 5.0), t(7, "Netflix", 4.0, tv = true)))).size)
     }
@@ -150,6 +155,8 @@ class ReleasesTest {
     fun theOtherListsAskForTheRightThings() {
         assertEquals("/discover/movie?with_watch_providers=8&watch_region=US&with_watch_monetization_types=flatrate" +
             "&sort_by=popularity.desc&include_adult=false&language=en-US&page=1", Releases.rankedPath(false, listOf(8), "US", "en-US", top = false))
+        assertTrue(Releases.rankedPath(false, listOf(8), "US", "en-US", top = false, page = 3).endsWith("&page=3"))
+        assertTrue(Releases.discoverPath(true, listOf(8), "US", "en-US", today, today, false, page = 2).endsWith("&page=2"))
         assertEquals("/discover/tv?with_watch_providers=9%7C119&watch_region=US&with_watch_monetization_types=flatrate" +
             "&sort_by=vote_average.desc&vote_count.gte=500&include_adult=false&language=en-US&page=1", Releases.rankedPath(true, listOf(9, 119), "US", "en-US", top = true))
         assertEquals(Releases.Mode.TRENDING, Releases.Mode.of("trending"))

@@ -234,6 +234,10 @@
         <item>Reality</item>
     </string-array>
     <string name="releases_loading">loading…</string>
+    <string name="releases_load_more">Load more</string>
+    <string name="releases_loading_more">Loading…</string>
+    <string name="releases_shown">%1$d shown</string>
+    <string name="releases_no_more">That is all of this list</string>
     <string name="releases_failed">could not be loaded</string>
     <string name="releases_elsewhere">Not on your apps</string>
     <string name="releases_trailer">Trailer</string>

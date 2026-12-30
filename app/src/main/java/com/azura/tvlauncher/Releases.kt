@@ -43,7 +43,6 @@ object Releases {
     private const val MAX_OVERVIEW = 500
     private const val MAX_WAYS = 5
     private const val TOP_MIN_VOTES = 500
-    private const val PER_SERVICE_RANKED = 6
 
     /**
      * A streaming app: its packages (TV edition first), the names TMDB lists it under (ids are
@@ -154,20 +153,20 @@ object Releases {
     }
 
     /** Path and query (no key) for one list. Films go by release date, series by the date of their first episode. */
-    fun discoverPath(tv: Boolean, providers: List<Int>, region: String, language: String, from: LocalDate, to: LocalDate, ascending: Boolean): String {
+    fun discoverPath(tv: Boolean, providers: List<Int>, region: String, language: String, from: LocalDate, to: LocalDate, ascending: Boolean, page: Int = 1): String {
         val date = if (tv) "first_air_date" else "primary_release_date"
         val sort = if (ascending) "$date.asc" else "popularity.desc"
         return "/discover/${if (tv) "tv" else "movie"}" +
             "?with_watch_providers=${providers.joinToString("%7C")}" +
             "&watch_region=${enc(region)}&with_watch_monetization_types=flatrate" +
             "&$date.gte=$from&$date.lte=$to&sort_by=$sort" +
-            "&include_adult=false&language=${enc(language)}&page=1"
+            "&include_adult=false&language=${enc(language)}&page=$page"
     }
 
     /** Series from one network that begin between the two dates, soonest first. */
-    fun networkPath(network: Int, language: String, from: LocalDate, to: LocalDate): String =
+    fun networkPath(network: Int, language: String, from: LocalDate, to: LocalDate, page: Int = 1): String =
         "/discover/tv?with_networks=$network&first_air_date.gte=$from&first_air_date.lte=$to" +
-            "&sort_by=first_air_date.asc&include_adult=false&language=${enc(language)}&page=1"
+            "&sort_by=first_air_date.asc&include_adult=false&language=${enc(language)}&page=$page"
 
     /** The name in a /network/{id} answer, or blank. */
     fun networkName(json: String): String = runCatching { text(JSONObject(json), "name") }.getOrDefault("")
@@ -231,23 +230,23 @@ object Releases {
     }
 
     /** The most looked-for titles of some genres on these providers, from a span of years if one is given. */
-    fun genrePath(tv: Boolean, providers: List<Int>, genres: List<Int>, region: String, language: String, span: Pair<LocalDate, LocalDate>?): String {
+    fun genrePath(tv: Boolean, providers: List<Int>, genres: List<Int>, region: String, language: String, span: Pair<LocalDate, LocalDate>?, page: Int = 1): String {
         val date = if (tv) "first_air_date" else "primary_release_date"
         return "/discover/${if (tv) "tv" else "movie"}" +
             "?with_watch_providers=${providers.joinToString("%7C")}" +
             "&watch_region=${enc(region)}&with_watch_monetization_types=flatrate" +
             "&with_genres=${genres.joinToString("%7C")}" +
             (if (span == null) "" else "&$date.gte=${span.first}&$date.lte=${span.second}") +
-            "&sort_by=popularity.desc&include_adult=false&language=${enc(language)}&page=1"
+            "&sort_by=popularity.desc&include_adult=false&language=${enc(language)}&page=$page"
     }
 
     /** Titles on these providers of any age: the most looked-for, or the best rated among those with enough votes. */
-    fun rankedPath(tv: Boolean, providers: List<Int>, region: String, language: String, top: Boolean): String =
+    fun rankedPath(tv: Boolean, providers: List<Int>, region: String, language: String, top: Boolean, page: Int = 1): String =
         "/discover/${if (tv) "tv" else "movie"}" +
             "?with_watch_providers=${providers.joinToString("%7C")}" +
             "&watch_region=${enc(region)}&with_watch_monetization_types=flatrate" +
             (if (top) "&sort_by=vote_average.desc&vote_count.gte=$TOP_MIN_VOTES" else "&sort_by=popularity.desc") +
-            "&include_adult=false&language=${enc(language)}&page=1"
+            "&include_adult=false&language=${enc(language)}&page=$page"
 
     /** A trending page, which mixes films, series and people, in its own order. People are left out; no service is known yet. */
     fun trending(json: String, today: LocalDate): List<Title> {
@@ -408,11 +407,12 @@ object Releases {
      * is coming (each service's most looked-for few, soonest first), reached without scrolling to the end; then the rest of
      * what is out now. A title on two services appears once.
      */
-    fun arrange(perService: List<List<Title>>, limit: Int = MAX_CARDS): List<Title> {
+    fun arrange(perService: List<List<Title>>, limit: Int = MAX_CARDS, all: Boolean = false): List<Title> {
         val seen = HashSet<Pair<Boolean, Int>>()
         val lead = ArrayList<Title>()
         val rest = ArrayList<Title>()
-        val queues = perService.map { list -> ArrayDeque(list.filter { !it.upcoming }.sortedByDescending { it.popularity }.take(PER_SERVICE_NEW)) }
+        // With [all] nothing is held back: the row's first cards are the same, and "Load more" has the rest to draw on.
+        val queues = perService.map { list -> ArrayDeque(list.filter { !it.upcoming }.sortedByDescending { it.popularity }.take(if (all) Int.MAX_VALUE else PER_SERVICE_NEW)) }
         var round = 0
         while (queues.any { it.isNotEmpty() }) {
             for (q in queues) q.removeFirstOrNull()?.let { if (seen.add(it.tv to it.id)) (if (round < LEAD_ROUNDS) lead else rest) += it }
@@ -420,7 +420,8 @@ object Releases {
         }
         val ahead = perService.flatMap { list -> list.filter { it.upcoming }.distinctBy { it.tv to it.id }.sortedByDescending { it.popularity }.take(PER_SERVICE_AHEAD) }
             .sortedBy { it.date }.filter { seen.add(it.tv to it.id) }
-        return (lead + ahead + rest).take(limit)
+        val later = if (!all) emptyList() else perService.flatten().filter { it.upcoming }.sortedBy { it.date }.filter { seen.add(it.tv to it.id) }
+        return (lead + ahead + rest + later).take(limit)
     }
 
     fun toJson(titles: List<Title>): String = JSONArray().apply {
@@ -454,6 +455,8 @@ object Releases {
         api: String = API, wikidata: String = WIKIDATA, mode: Mode = Mode.NEW,
         /** For [Mode.GENRE]: which kind, and the first year of the decade (0 for any time). */
         genre: Genre? = null, decade: Int = 0,
+        /** Which page of each list to ask for. Everything found on it comes back, in row order; the caller shows as much as it wants. */
+        page: Int = 1,
         /** Told, per service, how many provider entries matched and how many titles each list held: counts and the service's name only. */
         note: (String) -> Unit = {},
     ): List<Title> = withContext(Dispatchers.IO) {
@@ -466,11 +469,11 @@ object Releases {
             val tvIds = providerIds(tvProviders, svc.names)
             var films = 0; var series = 0; var ahead = 0
             if (filmIds.isNotEmpty()) {
-                found += parse(get(api, discoverPath(false, filmIds, region, language, today.minusDays(NEW_FILM_DAYS), today, false), key), false, svc.label, today).also { films = it.size }
+                found += parse(get(api, discoverPath(false, filmIds, region, language, today.minusDays(NEW_FILM_DAYS), today, false, page), key), false, svc.label, today).also { films = it.size }
             }
             if (tvIds.isNotEmpty()) {
-                found += parse(get(api, discoverPath(true, tvIds, region, language, today.minusDays(NEW_SERIES_DAYS), today, false), key), true, svc.label, today).also { series = it.size }
-                found += parse(get(api, discoverPath(true, tvIds, region, language, today.plusDays(1), today.plusDays(AHEAD_DAYS), true), key), true, svc.label, today).also { ahead = it.size }
+                found += parse(get(api, discoverPath(true, tvIds, region, language, today.minusDays(NEW_SERIES_DAYS), today, false, page), key), true, svc.label, today).also { series = it.size }
+                found += parse(get(api, discoverPath(true, tvIds, region, language, today.plusDays(1), today.plusDays(AHEAD_DAYS), true, page), key), true, svc.label, today).also { ahead = it.size }
             }
             // The service's own network: series are tied to it from the day they are announced.
             var networksOk = 0; var announced = 0
@@ -479,7 +482,7 @@ object Releases {
                     val name = networkName(get(api, "/network/$network", key))
                     if (!svc.networkNames.matches(name)) { note("${svc.label}: network $network is not this service, skipped"); continue }
                     networksOk++
-                    found += parse(get(api, networkPath(network, language, today.plusDays(1), today.plusDays(AHEAD_DAYS)), key), true, svc.label, today).also { announced += it.size }
+                    found += parse(get(api, networkPath(network, language, today.plusDays(1), today.plusDays(AHEAD_DAYS), page), key), true, svc.label, today).also { announced += it.size }
                 } catch (e: Failure) {
                     note("${svc.label}: network $network: ${e.message}")
                 }
@@ -489,19 +492,19 @@ object Releases {
             found
         }
         val row = when (mode) {
-            Mode.NEW -> arrange(lists)
+            Mode.NEW -> arrange(lists, limit = Int.MAX_VALUE, all = true)
             Mode.POPULAR, Mode.TOP -> {
                 val top = mode == Mode.TOP
                 val ranked = services.map { svc ->
                     val found = ArrayList<Title>()
                     val filmIds = providerIds(movieProviders, svc.names)
                     val tvIds = providerIds(tvProviders, svc.names)
-                    if (filmIds.isNotEmpty()) found += parse(get(api, rankedPath(false, filmIds, region, language, top), key), false, svc.label, today)
-                    if (tvIds.isNotEmpty()) found += parse(get(api, rankedPath(true, tvIds, region, language, top), key), true, svc.label, today)
+                    if (filmIds.isNotEmpty()) found += parse(get(api, rankedPath(false, filmIds, region, language, top, page), key), false, svc.label, today)
+                    if (tvIds.isNotEmpty()) found += parse(get(api, rankedPath(true, tvIds, region, language, top, page), key), true, svc.label, today)
                     note("${svc.label}: ${mode.key} found=${found.size}")
                     found.filter { !it.upcoming }
                 }
-                takeTurns(ranked, PER_SERVICE_RANKED) { if (top) it.rating else it.popularity }
+                takeTurns(ranked, Int.MAX_VALUE, Int.MAX_VALUE) { if (top) it.rating else it.popularity }
             }
             Mode.GENRE -> {
                 val kind = genre ?: GENRES.first()
@@ -510,16 +513,16 @@ object Releases {
                     val list = ArrayList<Title>()
                     val filmIds = providerIds(movieProviders, svc.names)
                     val tvIds = providerIds(tvProviders, svc.names)
-                    if (filmIds.isNotEmpty() && kind.film.isNotEmpty()) list += parse(get(api, genrePath(false, filmIds, kind.film, region, language, span), key), false, svc.label, today)
-                    if (tvIds.isNotEmpty() && kind.tv.isNotEmpty()) list += parse(get(api, genrePath(true, tvIds, kind.tv, region, language, span), key), true, svc.label, today)
+                    if (filmIds.isNotEmpty() && kind.film.isNotEmpty()) list += parse(get(api, genrePath(false, filmIds, kind.film, region, language, span, page), key), false, svc.label, today)
+                    if (tvIds.isNotEmpty() && kind.tv.isNotEmpty()) list += parse(get(api, genrePath(true, tvIds, kind.tv, region, language, span, page), key), true, svc.label, today)
                     note("${svc.label}: genre ${kind.key} decade=$decade found=${list.size}")
                     list.filter { !it.upcoming }
                 }
-                takeTurns(found, PER_SERVICE_RANKED) { it.popularity }
+                takeTurns(found, Int.MAX_VALUE, Int.MAX_VALUE) { it.popularity }
             }
             Mode.TRENDING -> {
                 val ids = services.map { svc -> svc.label to (providerIds(movieProviders, svc.names) + providerIds(tvProviders, svc.names)).distinct() }
-                val found = trending(get(api, "$TRENDING_PATH?language=${enc(language)}", key), today).take(MAX_CARDS)
+                val found = trending(get(api, "$TRENDING_PATH?language=${enc(language)}&page=$page", key), today)
                 // Trending says what, not where: ask for each title which of the installed services has it.
                 val placed = found.map { t ->
                     val where = runCatching { serviceIn(get(api, watchPath(t), key), region, ids) }.getOrDefault("")
