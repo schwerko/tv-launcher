@@ -73,6 +73,7 @@ class WeekDialog(
 
         val dialog = Dialog(activity, android.R.style.Theme_Material_Dialog_NoActionBar)
         dialog.setContentView(root)
+        NavSounds.attach(dialog)
         dialog.window?.apply {
             val panel = GradientDrawable()
             panel.setColor(this@WeekDialog.colors.panel)

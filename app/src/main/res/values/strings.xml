@@ -345,6 +345,9 @@
     <string name="setting_theme">Theme: %1$s</string>
     <string name="theme_title">Theme</string>
     <string name="setting_cards">Cards and app tiles: %1$s</string>
+    <string name="setting_sounds">Navigation sounds: %1$s</string>
+    <string name="sounds_on">On</string>
+    <string name="sounds_off">Off</string>
     <string name="cards_title">How see-through should cards and app tiles be?</string>
     <string name="cards_standard">Standard (easiest to read)</string>
     <string name="cards_glass">Glass (more of the photo shows through)</string>

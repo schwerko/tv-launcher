@@ -305,6 +305,10 @@ Focus the **Settings** button at the top right and press OK:
 - Cards and app tiles: Standard, Glass or Clear, for how much of the background photo shows through the
   cards and the app tiles (the highlighted one is always solid)
   (the two see-through levels also lighten the shading over the photo a little).
+- Navigation sounds: On or Off. Off silences the click of moving the highlight and of OK inside the
+  launcher (home screen, card rows, its menus); other apps and the TV's own screens follow the TV's
+  System sounds setting. Android plays the move click itself and gives an app no switch for it, so
+  with sounds off the launcher makes each move on its own, to the same place (`NavSounds.kt`).
 - Background: plain dark, daily photos from Wikimedia Commons, Unsplash (asks for your access
   key), or your own image URLs (shown in black and white with the Dark theme).
 - Ask uses / Gemini key / Claude key: pick the model and paste its key.

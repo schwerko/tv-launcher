@@ -43,6 +43,12 @@ class BackupTest {
     }
 
     @Test
+    fun navigationSoundsSwitchedOffComeBackSwitchedOff() {
+        val read = Backup.read(Backup.export(mapOf("nav_sounds" to false, "city" to "Denver"), "2.0.0"))!!
+        assertEquals(false, read["nav_sounds"])
+    }
+
+    @Test
     fun keysTokensAndStateNeverGoIntoABackup() {
         val text = Backup.export(stored, "2.0.0")
         for (secret in listOf("secret", "someone@example.com", "home_wanted", "home_awaiting", "guide_step", "cached", "kumo", "token", "_key")) {

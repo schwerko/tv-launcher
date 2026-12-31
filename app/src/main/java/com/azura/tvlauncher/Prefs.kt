@@ -140,6 +140,11 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean("home_wanted", value).apply()
 
     /** True once the Support button has been put away from the home screen (it stays under Settings). */
+    /** "Navigation sounds" in Settings: the click of a move and of OK, inside the launcher. */
+    var navSounds: Boolean
+        get() = sp.getBoolean("nav_sounds", true)
+        set(value) = sp.edit().putBoolean("nav_sounds", value).apply()
+
     var supportTucked: Boolean
         get() = sp.getBoolean("support_tucked", false)
         set(value) = sp.edit().putBoolean("support_tucked", value).apply()

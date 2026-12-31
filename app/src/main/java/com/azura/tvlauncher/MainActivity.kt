@@ -298,6 +298,9 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { onBack() }
         }
 
+        NavSounds.muted = !prefs.navSounds
+        NavSounds.attach(window, wrapKeys = false)
+
         // The header stays fixed; when focus returns to it, bring the rows back to the top.
         val page = findViewById<View>(R.id.page)
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -559,7 +562,8 @@ class MainActivity : Activity() {
     /** While a tile is being moved, the arrows move it and OK puts it down (Back too: see [onBack]). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP && event.keyCode == swallowKeyUp) { swallowKeyUp = 0; return true }
-        if (movingKey == null) return super.dispatchKeyEvent(event)
+        // Sounds off: an arrow nothing wanted is moved here, quietly, before Android moves it with a click.
+        if (movingKey == null) return NavSounds.dispatch(window.decorView, event) { super.dispatchKeyEvent(it) }
         val span = (grid.layoutManager as GridLayoutManager).spanCount
         val delta = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> -1
@@ -762,6 +766,11 @@ class MainActivity : Activity() {
                 else -> R.string.cards_standard_short
             })) to { showCardStyleChooser() },
             getString(R.string.setting_background, background) to { showBackgroundChooser() },
+            getString(R.string.setting_sounds, getString(if (prefs.navSounds) R.string.sounds_on else R.string.sounds_off)) to {
+                prefs.navSounds = !prefs.navSounds
+                NavSounds.muted = !prefs.navSounds
+                currentFocus?.let(NavSounds::apply)
+            },
             getString(R.string.setting_assistant, if (prefs.assistant == "gemini") "Gemini (free)" else "Claude") to {
                 val choices = arrayOf(getString(R.string.assistant_gemini), getString(R.string.assistant_claude))
                 dialog().setTitle(R.string.setting_assistant_title).setItems(choices) { _, which ->
@@ -1209,6 +1218,7 @@ class MainActivity : Activity() {
         }
         val celebration = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         celebration.setContentView(content)
+        NavSounds.attach(celebration)
         celebration.setOnKeyListener { d, _, event -> if (event.action == KeyEvent.ACTION_UP) d.dismiss(); true }
         celebration.setOnDismissListener { player.stop(); dialogClosed() }
         dialogOpened()
@@ -1360,7 +1370,7 @@ class MainActivity : Activity() {
         override fun create(): AlertDialog {
             super.setOnDismissListener { d -> shownDialogs.remove(d); onDismiss?.onDismiss(d); dialogClosed() }
             dialogOpened()
-            return super.create().also { shownDialogs += it }
+            return super.create().also { shownDialogs += it; NavSounds.attach(it) }
         }
     }
 

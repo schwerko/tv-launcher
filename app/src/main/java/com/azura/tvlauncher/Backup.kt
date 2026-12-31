@@ -16,7 +16,7 @@ object Backup {
 
     /** Text settings that are carried over, by their preference key. */
     val TEXTS = listOf("layout", "city", "theme", "wallpaper", "news", "calendars", "ha_url", "ha_entities", "tonight_interests", "assistant", "card_style")
-    val FLAGS = listOf("fahrenheit", "tonight_enabled", "support_tucked")
+    val FLAGS = listOf("fahrenheit", "tonight_enabled", "support_tucked", "nav_sounds")
     val SETS = listOf("hidden", "pinned")
 
     /** [all] is every stored preference; only the listed ones are taken from it. */

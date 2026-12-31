@@ -48,6 +48,7 @@ class AskDialog(
     init {
         val root = LayoutInflater.from(activity).inflate(R.layout.dialog_ask, null)
         dialog.setContentView(root)
+        NavSounds.attach(dialog)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(0xF0171A20.toInt()))
             setLayout(
@@ -243,7 +244,7 @@ class AskDialog(
         AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(activity.getString(R.string.ask_search_in, title))
             .setItems(available.map { it.label }.toTypedArray()) { _, which -> openIn(available[which], title) }
-            .show()
+            .create().also(NavSounds::attach).show()
     }
 
     private fun openIn(svc: Service, title: String) {

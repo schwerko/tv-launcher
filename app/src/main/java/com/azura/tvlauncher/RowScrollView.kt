@@ -23,7 +23,7 @@ class RowScrollView @JvmOverloads constructor(context: Context, attrs: Attribute
         }
         val before = findFocus()
         val handled = super.executeKeyEvent(event)
-        if (handled && event.action == KeyEvent.ACTION_DOWN && before != null && findFocus() !== before) {
+        if (handled && !NavSounds.muted && event.action == KeyEvent.ACTION_DOWN && before != null && findFocus() !== before) {
             playSoundEffect(effect(right, event.repeatCount > 0))
             if (BuildConfig.DEBUG) android.util.Log.d("Rows", "click ${if (right) "right" else "left"}")
         }
