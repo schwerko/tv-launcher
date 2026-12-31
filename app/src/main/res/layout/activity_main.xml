@@ -191,7 +191,7 @@
         android:layout_marginTop="10dp" />
 
     <!-- Home Assistant entities chosen in Settings; chips toggle lights, switches, scenes. -->
-    <HorizontalScrollView
+    <com.azura.tvlauncher.RowScrollView
         android:id="@+id/haScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -211,10 +211,10 @@
             android:layout_height="wrap_content"
             android:clipChildren="false"
             android:orientation="horizontal" />
-    </HorizontalScrollView>
+    </com.azura.tvlauncher.RowScrollView>
 
     <!-- Up to 7 days of calendar events, scrolls sideways; each card is focusable. -->
-    <HorizontalScrollView
+    <com.azura.tvlauncher.RowScrollView
         android:id="@+id/agendaScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -234,7 +234,7 @@
             android:layout_height="wrap_content"
             android:clipChildren="false"
             android:orientation="horizontal" />
-    </HorizontalScrollView>
+    </com.azura.tvlauncher.RowScrollView>
 
     <TextView
         android:id="@+id/agendaStatus"
@@ -248,7 +248,7 @@
         android:visibility="gone" />
 
     <!-- Headlines from the RSS feeds chosen in Settings; press a card for the summary. -->
-    <HorizontalScrollView
+    <com.azura.tvlauncher.RowScrollView
         android:id="@+id/newsScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -268,7 +268,7 @@
             android:layout_height="wrap_content"
             android:clipChildren="false"
             android:orientation="horizontal" />
-    </HorizontalScrollView>
+    </com.azura.tvlauncher.RowScrollView>
 
     <!-- New and coming up on the installed streaming apps (TMDB; trial builds only, see Releases.kt). -->
     <LinearLayout
@@ -324,7 +324,7 @@
                 android:textColor="?attr/tlTextSecondary" />
         </LinearLayout>
 
-        <HorizontalScrollView
+        <com.azura.tvlauncher.RowScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingStart="@dimen/screen_padding_h"
@@ -341,7 +341,7 @@
                 android:layout_height="wrap_content"
                 android:clipChildren="false"
                 android:orientation="horizontal" />
-        </HorizontalScrollView>
+        </com.azura.tvlauncher.RowScrollView>
     </LinearLayout>
 
     <!-- Football this week: a league's matches and where they are usually shown (trial builds only, see Football.kt). -->
@@ -399,7 +399,7 @@
                 android:textColor="?attr/tlTextSecondary" />
         </LinearLayout>
 
-        <HorizontalScrollView
+        <com.azura.tvlauncher.RowScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingStart="@dimen/screen_padding_h"
@@ -416,7 +416,7 @@
                 android:layout_height="wrap_content"
                 android:clipChildren="false"
                 android:orientation="horizontal" />
-        </HorizontalScrollView>
+        </com.azura.tvlauncher.RowScrollView>
     </LinearLayout>
 
 
