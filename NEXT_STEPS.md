@@ -62,6 +62,29 @@ A row of a league's matches for the coming seven days, each with where it is usu
 - Names in plain text only. No club crests or service logos (Google Play's intellectual property policy).
 - Next, if wanted: one month of TheSportsDB ($9) to see whether its US listings are good enough to name the channel for each match.
 
+## 6d. Plan for 2.1 (decided 31 Dec 2026; starts after 2.0 is live)
+
+In this order, each one building on the one before:
+
+1. **Colours that can change while the app runs.** The look is 13 named colours (`tl…` in
+   `attrs.xml`), fixed when the app is built and used in about 80 places. Make them a palette the
+   app applies itself. This alone gives a few more built-in themes and an accent colour picker,
+   for everyone, with no Ask key. About 2 to 3 days.
+2. **Settings by asking.** In Ask, by voice or typed: "put Netflix first and hide the news row".
+   The assistant chooses from a fixed menu of actions (move, hide or show an app; folders; a row
+   on or off; theme; card style; weather city; units; football league; film list). The app shows
+   what it is about to do, OK or Cancel, applies it, and offers Undo from a snapshot of the
+   settings. Never on the menu: keys and tokens, calendar links, the Home button service,
+   permissions, backup and restore, tips. Only the sentence leaves the box; app names are matched
+   on the box, so no list of apps is sent. Needs the person's own Claude or Gemini key. The
+   privacy policy and Play's data form get a line. About 2 to 3 days.
+3. **Themes by asking.** "Make me a warm autumn theme": one more action, which fills in the 13
+   colours and the card style. The app checks that text stays readable, previews, and can always
+   go back to Photo or Dark; a saved theme has a name and is in backups. About 1 to 2 days.
+
+Left out on purpose: background pictures made by AI, and changes to the layout by request.
+A possible later step: a few plain commands ("hide Netflix") that work with no key.
+
 ## 6a. If the price model ever changes
 
 From 1.8.0 the app notes on the device that it was in use while it was a paid download (`EarlyBuyer.kt`), so a later version can keep everything unlocked for early buyers. Google Play offers no way to look this up afterwards, and paid-to-free cannot be undone. Order matters: a version that no longer writes the note must be the live one **before** the price changes, or every new free download would count as a buyer. A buyer who loses the note (new TV, reset, reinstall) can be given a one-time promo code for the unlock (up to 500 per quarter).
